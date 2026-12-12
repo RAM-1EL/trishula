@@ -414,19 +414,31 @@ extern "C" int __wrap_open(const char* path, int flags, ...) {
   return fd;
 }
 
-// Small writes are coalesced: the game writes its save (SAVEDATA.DAT, ~50 KB) as ~1500
-// writes of ~50 bytes, each a file system round trip of 2-5 ms on the SD card, so the save
-// froze the game for 3.6 s. Contiguous writes under 4 KB gather in a per-fd buffer, written
-// out before any other access to the file (read, larger write, truncate, sync, close) and
-// before any stat (ReXGlue reads sizes by path). Same bytes, same order, same file.
+// Small writes go to a copy of the file in memory: the game writes its save (SAVEDATA.DAT,
+// ~52 KB) as ~1560 writes of ~50 bytes at scattered offsets, each a file system round trip
+// of 2-5 ms on the SD card, so the save froze the game for 3.9 s. The first small write to
+// a file under 1 MB reads it whole; writes under 4 KB land in the copy, and the bytes
+// between the lowest and highest written offsets go out in one write before any other
+// access to the file (read, larger write, shorter truncate, sync, close), before a stat of
+// another path, and after a second without writes. Then the copy is dropped. Same bytes,
+// same file: a gap past the end reads as zeros, as with the separate writes.
+extern "C" int __real_close(int fd);
+extern "C" void aw360_background_add(void (*fn)(void*), void* ctx);
 namespace {
-constexpr size_t kWbufCap = 256u << 10;
-struct WBuf { off_t off = 0; size_t len = 0; uint8_t* data = nullptr; };
+constexpr size_t kImageCap = 1u << 20;
+struct WBuf {
+  uint8_t* data = nullptr;  // kImageCap bytes
+  bool active = false;      // data holds the file as it is (plus the dirty bytes)
+  bool dirty = false;       // [lo, hi) not written to the file yet
+  off_t lo = 0, hi = 0;
+  off_t size = 0;           // the file's size once written
+  int64_t last_us = 0;      // the last small write
+};
 WBuf g_wbuf[kFds];
-std::atomic<uint32_t> g_wbuf_pending{0};  // fds with buffered bytes
-// Why buffered writes went out (hitch.txt "write buffer" line): a read of the file, a write
-// that doesn't continue the buffer, close, truncate, sync, stat.
-enum WhyFlush { kWhyRead, kWhyWrite, kWhyClose, kWhyTrunc, kWhySync, kWhyStat, kWhyCount };
+std::atomic<uint32_t> g_wbuf_pending{0};  // fds with dirty bytes
+std::once_flag g_wbuf_job;
+// Why the bytes went out (hitch.txt "write buffer" line).
+enum WhyFlush { kWhyRead, kWhyWrite, kWhyClose, kWhyTrunc, kWhySync, kWhyStat, kWhyIdle, kWhyCount };
 std::atomic<uint32_t> g_wbuf_why[kWhyCount];
 
 ssize_t raw_pwrite(int fd, const void* buf, size_t n, off_t off) {
@@ -436,17 +448,20 @@ ssize_t raw_pwrite(int fd, const void* buf, size_t n, off_t off) {
   lseek(fd, old, SEEK_SET);
   return r;
 }
-// Under pio_lock(fd).
+// Writes the dirty bytes out and drops the copy. Under pio_lock(fd).
 void wbuf_flush(int fd, WhyFlush why) {
   if (fd < 0 || fd >= kFds) return;
   WBuf& w = g_wbuf[fd];
-  if (!w.len) return;
-  g_wbuf_why[why].fetch_add(1, std::memory_order_relaxed);
-  const int64_t t0 = now_us();
-  raw_pwrite(fd, w.data, w.len, w.off);
-  io_note(fd, 'W', w.len, t0, now_us());
-  w.len = 0;
-  g_wbuf_pending.fetch_sub(1, std::memory_order_relaxed);
+  if (!w.active) return;
+  if (w.dirty) {
+    g_wbuf_why[why].fetch_add(1, std::memory_order_relaxed);
+    const int64_t t0 = now_us();
+    raw_pwrite(fd, w.data + w.lo, size_t(w.hi - w.lo), w.lo);
+    io_note(fd, 'W', size_t(w.hi - w.lo), t0, now_us());
+    w.dirty = false;
+    g_wbuf_pending.fetch_sub(1, std::memory_order_relaxed);
+  }
+  w.active = false;
 }
 void wbuf_flush_all() {
   if (!g_wbuf_pending.load(std::memory_order_relaxed)) return;
@@ -454,6 +469,42 @@ void wbuf_flush_all() {
     std::lock_guard<std::mutex> lock(g_pio_lock[fd]);
     wbuf_flush(fd, kWhyStat);
   }
+}
+// On aw360's background writer: copies left a second without writes go out.
+void wbuf_idle_flush(void*) {
+  if (!g_wbuf_pending.load(std::memory_order_relaxed)) return;
+  const int64_t now = now_us();
+  for (int fd = 0; fd < kFds; fd++) {
+    std::lock_guard<std::mutex> lock(g_pio_lock[fd]);
+    if (g_wbuf[fd].dirty && now - g_wbuf[fd].last_us > 1000000) wbuf_flush(fd, kWhyIdle);
+  }
+}
+// Reads the file into its copy (once per run of small writes). Under pio_lock(fd).
+bool wbuf_open(int fd) {
+  WBuf& w = g_wbuf[fd];
+  if (w.active) return true;
+  struct stat st;
+  if (fstat(fd, &st) != 0 || st.st_size < 0 || size_t(st.st_size) > kImageCap) return false;
+  if (st.st_size > 0 && g_fd_full[fd].empty()) return false;
+  if (!w.data) w.data = static_cast<uint8_t*>(malloc(kImageCap));
+  if (!w.data) return false;
+  memset(w.data, 0, kImageCap);
+  if (st.st_size > 0) {  // by path: the fd may be write-only
+    const int rfd = __real_open(g_fd_full[fd].c_str(), O_RDONLY);
+    if (rfd < 0) return false;
+    size_t got = 0;
+    while (got < size_t(st.st_size)) {
+      const ssize_t r = read(rfd, w.data + got, size_t(st.st_size) - got);
+      if (r <= 0) break;
+      got += size_t(r);
+    }
+    __real_close(rfd);
+    if (got != size_t(st.st_size)) return false;
+  }
+  w.size = st.st_size;
+  w.dirty = false;
+  w.active = true;
+  return true;
 }
 }  // namespace
 
@@ -584,25 +635,28 @@ extern "C" ssize_t pread(int fd, void* buf, size_t n, off_t off) {
 }
 extern "C" ssize_t pwrite(int fd, const void* buf, size_t n, off_t off) {
   const int64_t t0 = now_us();
+  // Outside pio_lock: the background writer takes its job lock, then pio locks.
+  std::call_once(g_wbuf_job, [] { aw360_background_add(wbuf_idle_flush, nullptr); });
   ssize_t r;
   {
     std::lock_guard<std::mutex> lock(pio_lock(fd));
-    if (fd >= 0 && fd < kFds && n < 4096 && off >= 0) {
+    if (fd >= 0 && fd < kFds && n < 4096 && off >= 0 && size_t(off) + n <= kImageCap &&
+        wbuf_open(fd)) {
       WBuf& w = g_wbuf[fd];
-      if (w.len && off == w.off + off_t(w.len) && w.len + n <= kWbufCap) {
-        memcpy(w.data + w.len, buf, n);
-        w.len += n;
-        return ssize_t(n);
-      }
-      wbuf_flush(fd, kWhyWrite);
-      if (!w.data) w.data = static_cast<uint8_t*>(malloc(kWbufCap));
-      if (w.data) {
-        memcpy(w.data, buf, n);
-        w.off = off;
-        w.len = n;
+      memcpy(w.data + off, buf, n);
+      const off_t end = off + off_t(n);
+      if (!w.dirty) {
+        w.lo = off;
+        w.hi = end;
+        w.dirty = true;
         g_wbuf_pending.fetch_add(1, std::memory_order_relaxed);
-        return ssize_t(n);
+      } else {
+        w.lo = std::min(w.lo, off);
+        w.hi = std::max(w.hi, end);
       }
+      w.size = std::max(w.size, end);
+      w.last_us = t0;
+      return ssize_t(n);
     }
     wbuf_flush(fd, kWhyWrite);
     r = raw_pwrite(fd, buf, n, off);
@@ -611,7 +665,6 @@ extern "C" ssize_t pwrite(int fd, const void* buf, size_t n, off_t off) {
   return r;
 }
 
-extern "C" int __real_close(int fd);
 extern "C" int __wrap_close(int fd) {
   {
     std::lock_guard<std::mutex> lock(pio_lock(fd));
@@ -620,11 +673,19 @@ extern "C" int __wrap_close(int fd) {
   return __real_close(fd);
 }
 extern "C" int __real_ftruncate(int fd, off_t len);
-// A length at or past the buffered bytes' end keeps them valid (they land inside the file
-// either way): only a shorter one sends them out first.
+// A length at or past the dirty bytes keeps them (they land inside the file either way):
+// the copy takes the new length. A shorter one sends them out first.
 extern "C" int __wrap_ftruncate(int fd, off_t len) {
   std::lock_guard<std::mutex> lock(pio_lock(fd));
-  if (fd >= 0 && fd < kFds && len < g_wbuf[fd].off + off_t(g_wbuf[fd].len)) wbuf_flush(fd, kWhyTrunc);
+  if (fd >= 0 && fd < kFds && g_wbuf[fd].active && len >= 0) {
+    WBuf& w = g_wbuf[fd];
+    if (!w.dirty || len >= w.hi) {
+      if (size_t(len) < kImageCap) memset(w.data + len, 0, kImageCap - size_t(len));
+      w.size = len;
+    } else {
+      wbuf_flush(fd, kWhyTrunc);
+    }
+  }
   return __real_ftruncate(fd, len);
 }
 extern "C" int __real_fsync(int fd);
@@ -635,8 +696,8 @@ extern "C" int __wrap_fsync(int fd) {
 }
 extern "C" int __real_stat(const char* path, struct stat* st);
 // ReXGlue refreshes a file's size (stat by path) after the game queries its information,
-// which the save does between writes: a file with buffered bytes reports the size it will
-// have, instead of the buffer being written out. Any other path flushes everything first.
+// which the save does between writes: a file with dirty bytes reports the size it will
+// have, instead of them being written out. Any other path flushes everything first.
 extern "C" int __wrap_stat(const char* path, struct stat* st) {
   if (!g_wbuf_pending.load(std::memory_order_relaxed) || !path) return __real_stat(path, st);
   off_t end = -1;
@@ -644,13 +705,13 @@ extern "C" int __wrap_stat(const char* path, struct stat* st) {
   for (int fd = 0; fd < kFds; fd++) {
     std::lock_guard<std::mutex> lock(g_pio_lock[fd]);
     const WBuf& w = g_wbuf[fd];
-    if (!w.len) continue;
-    if (g_fd_full[fd] == path) end = std::max(end, w.off + off_t(w.len));
+    if (!w.dirty) continue;
+    if (g_fd_full[fd] == path) end = std::max(end, w.size);
     else other = true;
   }
   if (other || end < 0) wbuf_flush_all();
   const int r = __real_stat(path, st);
-  if (r == 0 && !other && end > st->st_size) st->st_size = end;
+  if (r == 0 && !other && end >= 0) st->st_size = end;
   return r;
 }
 extern "C" int creat(const char* path, mode_t mode) { return open(path, O_WRONLY | O_CREAT | O_TRUNC, mode); }
@@ -952,9 +1013,10 @@ void hitch_dump(int64_t since_start_ms, int64_t took_ms, uint64_t swap, const ch
               g_rc_lru.size(), (unsigned long long)g_rc_hits, (unsigned long long)g_rc_misses,
               heap_free() >> 20);
       fprintf(f, "heap total %llu MB\n", (unsigned long long)(heapGetTotalSize() >> 20));
-      fprintf(f, "write buffer out by: read %u, write %u, close %u, truncate %u, sync %u, stat %u\n",
+      fprintf(f, "write buffer out by: read %u, write %u, close %u, truncate %u, sync %u, stat %u, idle %u\n",
               g_wbuf_why[kWhyRead].load(), g_wbuf_why[kWhyWrite].load(), g_wbuf_why[kWhyClose].load(),
-              g_wbuf_why[kWhyTrunc].load(), g_wbuf_why[kWhySync].load(), g_wbuf_why[kWhyStat].load());
+              g_wbuf_why[kWhyTrunc].load(), g_wbuf_why[kWhySync].load(), g_wbuf_why[kWhyStat].load(),
+              g_wbuf_why[kWhyIdle].load());
     }
     for (uint32_t i = 0; i < g_io_slow_n; i++) {
       const IoSlow& r = g_io_slow[i];
