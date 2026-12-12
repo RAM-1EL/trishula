@@ -11,6 +11,7 @@
 #include <switch.h>
 
 #include <algorithm>
+#include <condition_variable>
 #include <cstdarg>
 #include <malloc.h>
 #include <switch2/memory/heap.h>
@@ -646,6 +647,63 @@ extern "C" int __wrap_stat(const char* path, struct stat* st) {
   return r;
 }
 extern "C" int creat(const char* path, mode_t mode) { return open(path, O_WRONLY | O_CREAT | O_TRUNC, mode); }
+
+// ---- one background thread for our SD writes ---------------------------------------------
+// aw360.log's sink and mantra's pipeline store each queue their records; this thread runs
+// their flush jobs every half second (or at once after aw360_background_wake). One thread
+// for both: the process is near its thread limit.
+namespace {
+struct BgJob { void (*fn)(void*); void* ctx; };
+std::mutex g_bg_jobs_lock;       // held while the jobs run: removing one waits for that
+std::vector<BgJob> g_bg_jobs;
+std::mutex g_bg_wake_lock;
+std::condition_variable g_bg_cv;
+bool g_bg_woken = false;
+std::once_flag g_bg_started;
+
+void* bg_thread(void*) {
+  for (;;) {
+    {
+      std::unique_lock<std::mutex> lock(g_bg_wake_lock);
+      g_bg_cv.wait_for(lock, std::chrono::milliseconds(500), [] { return g_bg_woken; });
+      g_bg_woken = false;
+    }
+    std::lock_guard<std::mutex> lock(g_bg_jobs_lock);
+    for (const BgJob& j : g_bg_jobs) j.fn(j.ctx);
+  }
+  return nullptr;
+}
+}  // namespace
+
+extern "C" void aw360_background_add(void (*fn)(void*), void* ctx) {
+  std::call_once(g_bg_started, [] {
+    pthread_t t;
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, 256 * 1024);
+    pthread_create(&t, &attr, bg_thread, nullptr);
+    pthread_attr_destroy(&attr);
+  });
+  std::lock_guard<std::mutex> lock(g_bg_jobs_lock);
+  g_bg_jobs.push_back({fn, ctx});
+}
+// Waits for a run in progress; the job is not called again afterwards.
+extern "C" void aw360_background_remove(void* ctx) {
+  std::lock_guard<std::mutex> lock(g_bg_jobs_lock);
+  for (size_t i = 0; i < g_bg_jobs.size(); ++i) {
+    if (g_bg_jobs[i].ctx == ctx) {
+      g_bg_jobs.erase(g_bg_jobs.begin() + i);
+      return;
+    }
+  }
+}
+extern "C" void aw360_background_wake() {
+  {
+    std::lock_guard<std::mutex> lock(g_bg_wake_lock);
+    g_bg_woken = true;
+  }
+  g_bg_cv.notify_one();
+}
 
 // ---- where the game is: the files it opens (no picture yet) ------------------------------
 // UE3 loads each map as its own package (BC-FrontEnd.xxx, BC-S000_L01_....xxx), movies are

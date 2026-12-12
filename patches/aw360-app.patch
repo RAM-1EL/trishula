@@ -236,7 +236,7 @@ index 745ac61..951df19 100644
        MANTRA_DEBUG("shader {:016X} is not in the cache exactly; kept for the launcher to add", hash);
        return;
 diff --git a/src/mantra_renderer/pipeline_store.cpp b/src/mantra_renderer/pipeline_store.cpp
-index 862d9c4..0af19ee 100644
+index 862d9c4..a17fc1e 100644
 --- a/src/mantra_renderer/pipeline_store.cpp
 +++ b/src/mantra_renderer/pipeline_store.cpp
 @@ -119,6 +119,9 @@ bool PipelineStore::Open(const std::filesystem::path& path, std::vector<StoredSh
@@ -249,34 +249,32 @@ index 862d9c4..0af19ee 100644
    std::filesystem::rename(temp, path, ec);
    if (ec) {
      MANTRA_WARN("pipeline store: cannot replace {}: {}", path.string(), ec.message());
-@@ -132,10 +135,26 @@ bool PipelineStore::Open(const std::filesystem::path& path, std::vector<StoredSh
+@@ -132,10 +135,24 @@ bool PipelineStore::Open(const std::filesystem::path& path, std::vector<StoredSh
      Close();
      return false;
    }
 +#ifdef __SWITCH__
 +  // Started once the file is open for appending: the records queued by the rewrite above
 +  // land after its header, then everything added during play.
-+  writer_ = std::thread([this] { WriterLoop(); });
++  aw360_background_add([](void* self) { static_cast<PipelineStore*>(self)->WritePending(); },
++                       this);
++  writer_added_ = true;
 +#endif
    return true;
  }
  
  void PipelineStore::Close() {
 +#ifdef __SWITCH__
-+  if (writer_.joinable()) {
-+    {
-+      std::lock_guard<std::mutex> lock(pending_mutex_);
-+      writer_stop_ = true;
-+    }
-+    pending_cv_.notify_all();
-+    writer_.join();
-+    writer_stop_ = false;
++  if (writer_added_) {
++    aw360_background_remove(this);  // waits for a write in progress
++    writer_added_ = false;
++    WritePending();                 // what was queued since
 +  }
 +#endif
    if (file_) {
      std::fclose(file_);
      file_ = nullptr;
-@@ -144,22 +163,29 @@ void PipelineStore::Close() {
+@@ -144,22 +161,29 @@ void PipelineStore::Close() {
    pipelines_.clear();
  }
  
@@ -315,7 +313,7 @@ index 862d9c4..0af19ee 100644
  }
  
  void PipelineStore::AddShader(bool is_pixel, uint64_t hash, const uint32_t* raw_dwords,
-@@ -173,7 +199,9 @@ void PipelineStore::AddShader(bool is_pixel, uint64_t hash, const uint32_t* raw_
+@@ -173,7 +197,9 @@ void PipelineStore::AddShader(bool is_pixel, uint64_t hash, const uint32_t* raw_
    s.hash = hash;
    s.ucode.assign(raw_dwords, raw_dwords + dword_count);
    WriteShader(s);
@@ -325,7 +323,7 @@ index 862d9c4..0af19ee 100644
  }
  
  void PipelineStore::AddPipeline(uint64_t vs, uint64_t ps, const PipelineKey& key) {
-@@ -191,7 +219,38 @@ void PipelineStore::AddPipeline(uint64_t vs, uint64_t ps, const PipelineKey& key
+@@ -191,7 +217,31 @@ void PipelineStore::AddPipeline(uint64_t vs, uint64_t ps, const PipelineKey& key
      return;
    }
    WritePipeline(p);
@@ -344,28 +342,21 @@ index 862d9c4..0af19ee 100644
 +  pending_.insert(pending_.end(), bytes, bytes + size);
  }
  
-+void PipelineStore::WriterLoop() {
++void PipelineStore::WritePending() {  // on aw360's background writer, or in Close
 +  std::vector<uint8_t> batch;
-+  for (;;) {
-+    bool stop;
-+    {
-+      std::unique_lock<std::mutex> lock(pending_mutex_);
-+      pending_cv_.wait_for(lock, std::chrono::milliseconds(500), [this] { return writer_stop_; });
-+      batch.swap(pending_);
-+      stop = writer_stop_;
-+    }
-+    if (!batch.empty() && file_) {
-+      std::fwrite(batch.data(), 1, batch.size(), file_);
-+      std::fflush(file_);
-+      batch.clear();
-+    }
-+    if (stop) return;
++  {
++    std::lock_guard<std::mutex> lock(pending_mutex_);
++    batch.swap(pending_);
++  }
++  if (!batch.empty() && file_) {
++    std::fwrite(batch.data(), 1, batch.size(), file_);
++    std::fflush(file_);
 +  }
 +}
  }  // namespace mantra
 +#endif
 diff --git a/src/mantra_renderer/pipeline_store.h b/src/mantra_renderer/pipeline_store.h
-index 12cebcc..6bd83bd 100644
+index 12cebcc..71e179c 100644
 --- a/src/mantra_renderer/pipeline_store.h
 +++ b/src/mantra_renderer/pipeline_store.h
 @@ -12,6 +12,11 @@
@@ -373,27 +364,26 @@ index 12cebcc..6bd83bd 100644
  #include <unordered_set>
  #include <vector>
 +#ifdef __SWITCH__
-+#include <condition_variable>
 +#include <mutex>
-+#include <thread>
++extern "C" void aw360_background_add(void (*fn)(void*), void* ctx);
++extern "C" void aw360_background_remove(void* ctx);
 +#endif
  
  #include "draw_pipelines.h"
  
-@@ -48,6 +53,17 @@ class PipelineStore {
+@@ -48,6 +53,16 @@ class PipelineStore {
    void WritePipeline(const StoredPipeline& pipeline);
  
    std::FILE* file_ = nullptr;
 +#ifdef __SWITCH__
 +  // The SD card is slow: records are queued here by the GPU thread and written (and
-+  // flushed) by writer_ every half second, instead of an fflush per record on the GPU thread.
++  // flushed) every half second by aw360's background writer (one thread for all its SD
++  // writes, switch_platform.cpp), instead of an fflush per record on the GPU thread.
 +  void Put(const void* data, size_t size);
-+  void WriterLoop();
++  void WritePending();
 +  std::mutex pending_mutex_;
-+  std::condition_variable pending_cv_;
 +  std::vector<uint8_t> pending_;
-+  bool writer_stop_ = false;
-+  std::thread writer_;
++  bool writer_added_ = false;
 +#endif
    std::unordered_set<uint64_t> shaders_;    // hash ^ pixel bit
    std::unordered_set<uint64_t> pipelines_;  // XXH3 of the stored record

@@ -87,14 +87,17 @@ namespace {
 constexpr const char* kRoot = "/aw360";
 PrintConsole* g_con;
 
-// aw360.log, written by its own thread: spdlog's file sink writes (and flushes, from info
-// up) on the thread that logs, and the SD card is slow; mantra's GPU thread logs a report
-// every 5 s. Lines are queued and written every half second; errors wake the writer at once.
+// aw360.log: spdlog's file sink writes (and flushes, from info up) on the thread that logs,
+// and the SD card is slow; mantra's GPU thread logs a report every 5 s. Lines are queued and
+// written by the shared background writer (switch_platform.cpp) every half second; errors
+// wake it at once.
+extern "C" void aw360_background_add(void (*fn)(void*), void* ctx);
+extern "C" void aw360_background_wake();
 class QueuedFileSink final : public spdlog::sinks::base_sink<std::mutex> {
  public:
   explicit QueuedFileSink(const std::string& path) : file_(fopen(path.c_str(), "w")) {
     set_pattern("[%Y-%m-%d %H:%M:%S.%e] [%l] [%n] [t%t] %v");
-    writer_ = std::thread([this] { Loop(); });
+    aw360_background_add([](void* self) { static_cast<QueuedFileSink*>(self)->Write(); }, this);
   }
 
  protected:
@@ -105,31 +108,25 @@ class QueuedFileSink final : public spdlog::sinks::base_sink<std::mutex> {
       std::lock_guard<std::mutex> lock(queue_mutex_);
       queue_.append(line.data(), line.size());
     }
-    if (msg.level >= spdlog::level::err) queue_cv_.notify_one();
+    if (msg.level >= spdlog::level::err) aw360_background_wake();
   }
   void flush_() override {}  // the writer flushes after each batch
 
  private:
-  void Loop() {
-    std::string batch;
-    for (;;) {
-      {
-        std::unique_lock<std::mutex> lock(queue_mutex_);
-        queue_cv_.wait_for(lock, std::chrono::milliseconds(500));
-        batch.swap(queue_);
-      }
-      if (!batch.empty() && file_) {
-        fwrite(batch.data(), 1, batch.size(), file_);
-        fflush(file_);
-        batch.clear();
-      }
+  void Write() {  // on the background writer
+    {
+      std::lock_guard<std::mutex> lock(queue_mutex_);
+      batch_.swap(queue_);
     }
+    if (!batch_.empty() && file_) {
+      fwrite(batch_.data(), 1, batch_.size(), file_);
+      fflush(file_);
+    }
+    batch_.clear();
   }
   FILE* file_;
   std::mutex queue_mutex_;
-  std::condition_variable queue_cv_;
-  std::string queue_;
-  std::thread writer_;
+  std::string queue_, batch_;
 };
 
 void show(const char* fmt, ...) {
