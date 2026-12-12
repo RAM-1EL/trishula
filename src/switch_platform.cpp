@@ -647,48 +647,6 @@ extern "C" int __wrap_stat(const char* path, struct stat* st) {
 }
 extern "C" int creat(const char* path, mode_t mode) { return open(path, O_WRONLY | O_CREAT | O_TRUNC, mode); }
 
-// ---- aw360 hang diagnosis: one watched guest structure (VdHSIOCalibrationLock) ----------
-namespace {
-std::atomic<uint32_t> g_watch_guest{0};
-std::atomic<const uint8_t*> g_watch_host{nullptr};
-
-uint32_t phys_of(uint32_t a) {  // guest physical address, as ReXGlue books it
-  return (a & 0x1FFFFFFFu) + (a >= 0xE0000000u ? 0x1000u : 0u);
-}
-
-void watch_line(const char* tag) {
-  const uint8_t* h = g_watch_host.load();
-  if (!h) return;
-  char line[200];
-  int n = snprintf(line, sizeof line, "watch %08X %s:", g_watch_guest.load(), tag);
-  for (int i = 0; i < 28 && n < int(sizeof line) - 4; i += 4)
-    n += snprintf(line + n, sizeof line - n, " %02X%02X%02X%02X", h[i], h[i + 1], h[i + 2], h[i + 3]);
-  boot_mark(line);
-}
-}  // namespace
-
-extern "C" void aw360_watch_set(uint32_t guest, const void* host) {
-  g_watch_guest = guest;
-  g_watch_host = static_cast<const uint8_t*>(host);
-  watch_line("initialized");
-}
-
-extern "C" void aw360_alloc_watch(uint32_t address, uint32_t size) {
-  uint32_t w = g_watch_guest.load();
-  if (!w) return;
-  uint32_t p = phys_of(address), wp = phys_of(w);
-  if (wp >= p && wp - p < size) {
-    char line[160];
-    snprintf(line, sizeof line, "physical alloc %08X size %08X (physical %08X) covers the watch",
-             address, size, p);
-    boot_mark(line);
-    watch_line("at that alloc");
-  }
-}
-
-// Called by the main loop every 5 s.
-extern "C" void aw360_watch_report() { watch_line("now"); }
-
 // ---- where the game is: the files it opens (no picture yet) ------------------------------
 // UE3 loads each map as its own package (BC-FrontEnd.xxx, BC-S000_L01_....xxx), movies are
 // .bik files: every new one goes to boot.txt with the time, the last ones to the screen.

@@ -49,7 +49,7 @@ std::unique_ptr<rex::system::IGraphicsSystem> CreateNullGraphics();
 std::unique_ptr<rex::system::IInputSystem> CreateSwitchInput(bool tool_mode);
 void PublishPad(PadState* pad);
 std::unique_ptr<rex::system::IAudioSystem> CreateSilentAudio(rex::runtime::FunctionDispatcher* fd);
-bool PollTickFloor(rex::Runtime* runtime);  // switch_frame_rate.cpp
+bool PollFrameRate(rex::Runtime* runtime);  // switch_frame_rate.cpp (AW360_FPS)
 std::unique_ptr<rex::system::IAudioSystem> CreateSwitchAudio(rex::runtime::FunctionDispatcher* fd);
 uint64_t SwapCount();
 #ifdef AW360_RENDER
@@ -76,7 +76,6 @@ extern "C" bool aw360_diag = false;
 extern "C" void aw360_prof_set_swaps(uint64_t (*swaps)());
 extern "C" void aw360_prof_hitch_only();
 extern "C" void aw360_place_self_shared();
-extern "C" void aw360_watch_report();
 extern "C" void aw360_print_last_files(FILE* out);
 extern "C" void aw360_crumbs_dump();
 
@@ -315,7 +314,6 @@ int run(int argc, char** argv) {
     if (!main_thread) {
       show("FAIL: module launch");
     } else {
-      aw360_watch_report();  // the watched lock as the game starts
     main_thread->Resume();
       show("game started. Hold ZL + ZR + Minus to quit.");
       aw360_place_self_shared();  // cores 0 and 1 are for the game's two heavy threads
@@ -345,9 +343,9 @@ int run(int argc, char** argv) {
 #endif
   uint64_t last_swaps = swap_count();
   int held_frames = 0;
-  bool tick_floor_done = !main_thread;  // the frame-rate limiter's 30 fps floor, once GEngine exists
+  bool frame_rate_done = !main_thread;  // AW360_FPS: hooks the limiter once GEngine exists
   while (appletMainLoop()) {
-    if (!tick_floor_done) tick_floor_done = aw360::PollTickFloor(runtime.get());
+    if (!frame_rate_done) frame_rate_done = aw360::PollFrameRate(runtime.get());
     padUpdate(&pad);
     aw360::PublishPad(&pad);
     const uint64_t held = padGetButtons(&pad);
@@ -388,7 +386,6 @@ int run(int argc, char** argv) {
       if (cpu) {
         fprintf(cpu, "== %.1f frames/s\n", double(swaps - last_swaps) / dt);
         aw360_thread_report(cpu, -1.0);  // the same window, plus every thread's wait
-        aw360_watch_report();            // the watched lock, into boot.txt
         fflush(cpu);
       }
       if (g_con) consoleUpdate(g_con);

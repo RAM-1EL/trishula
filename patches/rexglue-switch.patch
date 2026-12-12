@@ -334,7 +334,7 @@ index 4a3924c..bf3e565 100644
      bool ext_EXT_metal_surface = false;  // #217
  #endif
 diff --git a/include/rex/ui/vulkan/util.h b/include/rex/ui/vulkan/util.h
-index 27a5136..d24cc92 100644
+index 27a5136..e26a461 100644
 --- a/include/rex/ui/vulkan/util.h
 +++ b/include/rex/ui/vulkan/util.h
 @@ -10,6 +10,7 @@
@@ -345,17 +345,11 @@ index 27a5136..d24cc92 100644
  #include <algorithm>
  #include <cstdint>
  
-@@ -52,6 +53,32 @@ inline uint32_t ChooseHostMemoryType(const VulkanDevice::MemoryTypes& memory_typ
+@@ -52,6 +53,20 @@ inline uint32_t ChooseHostMemoryType(const VulkanDevice::MemoryTypes& memory_typ
                                       uint32_t supported_types, const bool is_readback) {
    supported_types &= memory_types.host_visible;
    uint32_t memory_type;
 +#if REX_PLATFORM_SWITCH
-+  // Switch test: AW360_UPLOAD_DEVICE_LOCAL=1 puts upload memory (vertex, index and constant
-+  // buffers the GPU reads every draw) in a device-local host-visible type when there is one.
-+  static const bool upload_device_local = [] {
-+    const char* v = std::getenv("AW360_UPLOAD_DEVICE_LOCAL");
-+    return v && *v == '1';
-+  }();
 +  // Upload memory (vertex, index and constant data the GPU reads every draw) in a host-cached
 +  // type (Switch 2: type 2, device-local | host-visible | host-cached), flushed after the CPU
 +  // writes. On OunceVK the GPU reads the uncached type (1) about 4x slower: ship-heavy scenes
@@ -366,12 +360,6 @@ index 27a5136..d24cc92 100644
 +  }();
 +  if (!is_readback && upload_cached &&
 +      rex::bit_scan_forward(supported_types & memory_types.host_cached, &memory_type)) {
-+    return memory_type;
-+  }
-+  if (!is_readback && upload_device_local &&
-+      (rex::bit_scan_forward(supported_types & memory_types.device_local &
-+                                 ~memory_types.host_cached, &memory_type) ||
-+       rex::bit_scan_forward(supported_types & memory_types.device_local, &memory_type))) {
 +    return memory_type;
 +  }
 +#endif
@@ -1137,32 +1125,6 @@ index 8b862fc..56ee17e 100644
      // Create a full waiter.
      xeKeWaitForSingleObject(reinterpret_cast<void*>(cs.host_address()), 8, 0, 0, nullptr);
    }
-diff --git a/src/kernel/xboxkrnl/xboxkrnl_video.cpp b/src/kernel/xboxkrnl/xboxkrnl_video.cpp
-index 642f7ff..8d34e41 100644
---- a/src/kernel/xboxkrnl/xboxkrnl_video.cpp
-+++ b/src/kernel/xboxkrnl/xboxkrnl_video.cpp
-@@ -62,6 +62,11 @@ void WarnNoGpuEmulation(const char* export_name, std::atomic<bool>& warned) {
- }
- }  // namespace
- 
-+#include <rex/platform.h>
-+#if REX_PLATFORM_SWITCH
-+extern "C" void aw360_watch_set(uint32_t guest, const void* host);
-+#endif
-+
- namespace rex::kernel::xboxkrnl {
- using namespace rex::system;
- 
-@@ -527,6 +532,9 @@ void RegisterVideoExports(rex::runtime::ExportResolver* export_resolver,
-   export_resolver->SetVariableMapping("xboxkrnl.exe", 0x01C1, pVdHSIOCalibrationLock);
-   auto hsio_lock = memory->TranslateVirtual<X_RTL_CRITICAL_SECTION*>(pVdHSIOCalibrationLock);
-   xeRtlInitializeCriticalSectionAndSpinCount(hsio_lock, pVdHSIOCalibrationLock, 10000);
-+#if REX_PLATFORM_SWITCH
-+  aw360_watch_set(pVdHSIOCalibrationLock, hsio_lock);  // aw360 hang diagnosis
-+#endif
- }
- 
- }  // namespace rex::kernel::xboxkrnl
 diff --git a/src/system/CMakeLists.txt b/src/system/CMakeLists.txt
 index 05979a3..21480c8 100644
 --- a/src/system/CMakeLists.txt
@@ -1344,7 +1306,7 @@ index 0000000..46da52d
 +
 +}  // namespace rex::view_trace
 diff --git a/src/system/xmemory.cpp b/src/system/xmemory.cpp
-index 76cc877..f41c55d 100644
+index 76cc877..3379bea 100644
 --- a/src/system/xmemory.cpp
 +++ b/src/system/xmemory.cpp
 @@ -28,6 +28,7 @@
@@ -1355,22 +1317,7 @@ index 76cc877..f41c55d 100644
  #include <rex/thread.h>
  
  // TODO(benvanik): move xbox.h out
-@@ -41,6 +42,14 @@ REXCVAR_DEFINE_BOOL(protect_on_release, false, "Memory",
- 
- REXCVAR_DEFINE_BOOL(scribble_heap, false, "Memory", "Scribble 0xCD into all allocated heap memory");
- 
-+#if REX_PLATFORM_SWITCH
-+// aw360 hang diagnosis: report physical allocations that cover a watched address.
-+extern "C" void aw360_alloc_watch(uint32_t address, uint32_t size);
-+#define AW360_ALLOC_WATCH(a, s) aw360_alloc_watch(a, s)
-+#else
-+#define AW360_ALLOC_WATCH(a, s) ((void)0)
-+#endif
-+
- namespace rex::memory {
- 
- uint32_t get_page_count(uint32_t value, uint32_t page_size, uint32_t page_size_shift) {
-@@ -119,6 +128,10 @@ Memory::~Memory() {
+@@ -119,6 +120,10 @@ Memory::~Memory() {
    heaps_.vE0000000.Dispose();
    heaps_.physical.Dispose();
  
@@ -1381,7 +1328,7 @@ index 76cc877..f41c55d 100644
    // Unmap all views and close mapping.
    if (mapping_ != rex::memory::kFileMappingHandleInvalid) {
      UnmapViews();
-@@ -132,6 +145,24 @@ Memory::~Memory() {
+@@ -132,6 +137,24 @@ Memory::~Memory() {
  }
  
  bool Memory::Initialize() {
@@ -1406,7 +1353,7 @@ index 76cc877..f41c55d 100644
    file_name_ = fmt::format("xenia_memory_{}", chrono::Clock::QueryHostTickCount());
  
    // Create main page file-backed mapping. This is all reserved but
-@@ -176,6 +207,7 @@ bool Memory::Initialize() {
+@@ -176,6 +199,7 @@ bool Memory::Initialize() {
  #endif
    virtual_membase_ = mapping_base_;
    physical_membase_ = mapping_base_ + 0x100000000ull;
@@ -1414,7 +1361,7 @@ index 76cc877..f41c55d 100644
  
    REXSYS_INFO("Guest memory arena mapped: virtual base 0x{:016X}, physical base 0x{:016X}",
                reinterpret_cast<uintptr_t>(virtual_membase_),
-@@ -194,11 +226,23 @@ bool Memory::Initialize() {
+@@ -194,11 +218,23 @@ bool Memory::Initialize() {
    // Prepare physical heaps.
    heaps_.physical.Initialize(this, physical_membase_, memory::HeapType::kGuestPhysical, 0x00000000,
                               0x20000000, 4096);
@@ -1441,18 +1388,17 @@ index 76cc877..f41c55d 100644
                                0x1FD00000, 4096, &heaps_.physical);
  
    // Protect the first and last 64kb of memory.
-@@ -1925,6 +1969,10 @@ bool PhysicalHeap::Alloc(uint32_t size, uint32_t alignment, uint32_t allocation_
+@@ -1925,6 +1961,9 @@ bool PhysicalHeap::Alloc(uint32_t size, uint32_t alignment, uint32_t allocation_
      return false;
    }
    *out_address = address;
 +#ifdef REX_VIEW_TRACE
 +  rex::view_trace::Allocated(address, size);
 +#endif
-+  AW360_ALLOC_WATCH(address, size);
    return true;
  }
  
-@@ -1957,7 +2005,10 @@ bool PhysicalHeap::AllocFixed(uint32_t base_address, uint32_t size, uint32_t ali
+@@ -1957,7 +1996,9 @@ bool PhysicalHeap::AllocFixed(uint32_t base_address, uint32_t size, uint32_t ali
      // TODO(benvanik): don't leak parent memory.
      return false;
    }
@@ -1460,22 +1406,20 @@ index 76cc877..f41c55d 100644
 +#ifdef REX_VIEW_TRACE
 +  rex::view_trace::Allocated(address, size);
 +#endif
-+  AW360_ALLOC_WATCH(address, size);
    return true;
  }
  
-@@ -1996,6 +2047,10 @@ bool PhysicalHeap::AllocRange(uint32_t low_address, uint32_t high_address, uint3
+@@ -1996,6 +2037,9 @@ bool PhysicalHeap::AllocRange(uint32_t low_address, uint32_t high_address, uint3
      return false;
    }
    *out_address = address;
 +#ifdef REX_VIEW_TRACE
 +  rex::view_trace::Allocated(address, size);
 +#endif
-+  AW360_ALLOC_WATCH(address, size);
    return true;
  }
  
-@@ -2015,6 +2070,9 @@ bool PhysicalHeap::Decommit(uint32_t address, uint32_t size) {
+@@ -2015,6 +2059,9 @@ bool PhysicalHeap::Decommit(uint32_t address, uint32_t size) {
  
    // Not caring about the contents anymore.
    TriggerCallbacks(std::move(global_lock), address, size, true, true);
@@ -1485,7 +1429,7 @@ index 76cc877..f41c55d 100644
  
    return BaseHeap::Decommit(address, size);
  }
-@@ -2038,6 +2096,9 @@ bool PhysicalHeap::Release(uint32_t base_address, uint32_t* out_region_size) {
+@@ -2038,6 +2085,9 @@ bool PhysicalHeap::Release(uint32_t base_address, uint32_t* out_region_size) {
    // thus callback handlers will keep considering this range valid forever.
    uint32_t region_size;
    if (QuerySize(base_address, &region_size)) {
