@@ -30,6 +30,7 @@ if aarch64-none-elf-objdump -d "$B/aw360.elf" | grep -qP '\tmrs\t.*cntvct_el0'; 
     echo "build.sh: cntvct_el0 read in aw360.elf: kaiHEN kills the process on it" >&2
     exit 1
 fi
-nacptool --create "Asura's Wrath 360 (CPU probe)" "RAMIEL" "0.1.0" "$B/aw360.nacp"
-elf2nro "$B/aw360.elf" "$B/aw360.nro" --nacp="$B/aw360.nacp" --icon="$DEVKITPRO/libounce/default_icon.jpg"
+# Trishula: the name in hbmenu; assets/icon.jpg (tools/make-icon.py) its icon.
+nacptool --create "Trishula: Asura's Wrath (360)" "RAMIEL" "0.9.0" "$B/aw360.nacp"
+elf2nro "$B/aw360.elf" "$B/aw360.nro" --nacp="$B/aw360.nacp" --icon="$ROOT/assets/icon.jpg"
 ls -la "$B/aw360.nro"

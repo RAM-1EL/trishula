@@ -179,7 +179,7 @@ int run(int argc, char** argv) {
   PadState pad;
   padInitializeDefault(&pad);
 
-  show("aw360 0.1: Asura's Wrath (360) on kaiHEN, no renderer (CPU probe)");
+  show("Trishula 0.9: Asura's Wrath (Xbox 360) on kaiHEN");
   const std::string game = std::string(kRoot) + "/game";
   if (!std::filesystem::exists(game + "/default.xex")) {
     open_console();
