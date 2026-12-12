@@ -219,14 +219,37 @@ int run(int argc, char** argv) {
   }
   // sdmc:/aw360/env.txt: one KEY=VALUE per line, for mantra's switches (MANTRA_*) without
   // a rebuild; it wins over the defaults above.
-  if (FILE* f = fopen("/aw360/env.txt", "r")) {
-    char line[256];
-    while (fgets(line, sizeof line, f)) {
-      line[strcspn(line, "\r\n")] = 0;
-      if (char* eq = strchr(line, '='); eq && line[0] != '#') {
+  // env.txt.txt too: Windows hides extensions, so "env.txt" made there often is one.
+  FILE* f = fopen("/aw360/env.txt", "r");
+  if (!f) f = fopen("/aw360/env.txt.txt", "r");
+  if (!f) aw360_boot_mark("env.txt: none");
+  if (f) {
+    // Forgiving, as it is often written in Notepad: a UTF-8 BOM, spaces around the name and
+    // the value, blank lines and # comments are fine.
+    auto trim = [](char* t) {
+      while (*t == ' ' || *t == '\t') ++t;
+      char* end = t + strlen(t);
+      while (end > t && (end[-1] == ' ' || end[-1] == '\t')) *--end = 0;
+      return t;
+    };
+    char buf[256];
+    bool first = true;
+    while (fgets(buf, sizeof buf, f)) {
+      buf[strcspn(buf, "\r\n")] = 0;
+      char* line = buf;
+      if (first && memcmp(line, "\xEF\xBB\xBF", 3) == 0) line += 3;
+      first = false;
+      line = trim(line);
+      if (line[0] == '#') continue;
+      if (char* eq = strchr(line, '=')) {
         *eq = 0;
-        setenv(line, eq + 1, 1);
-        aw360_boot_mark(line);
+        char* name = trim(line);
+        char* value = trim(eq + 1);
+        if (!*name) continue;
+        setenv(name, value, 1);
+        char mark[300];
+        snprintf(mark, sizeof mark, "env.txt: %s=%s", name, value);
+        aw360_boot_mark(mark);
       }
     }
     fclose(f);
