@@ -1,6 +1,6 @@
 #!/bin/bash
 # Packs a release: dist/Trishula-<version>.zip, laid out as the SD card's root.
-#   switch/aw360.nro              the homebrew
+#   switch/Trishula.nro           the homebrew (kaiHEN's hbmenu shows the file name)
 #   aw360/game/, aw360/cache/     empty, with a note on what goes there (the user's own files)
 #   aw360/env.txt.example         the options, commented
 #   README.txt, LICENSE.txt, THIRD-PARTY-NOTICES.md
@@ -13,7 +13,7 @@ NRO=$ROOT/build-nonvol/aw360.nro
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
 mkdir -p "$STAGE/switch" "$STAGE/aw360/game" "$STAGE/aw360/cache"
-cp "$NRO" "$STAGE/switch/aw360.nro"
+cp "$NRO" "$STAGE/switch/Trishula.nro"
 cat > "$STAGE/aw360/game/PUT-YOUR-GAME-HERE.txt" <<'EOF'
 Copy your own extracted Asura's Wrath (Xbox 360) here: default.xex, BCGame/, ...
 EOF

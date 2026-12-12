@@ -37,7 +37,7 @@ It is the sister project of **Vajra**, the PS3 version's port.
 Copy to the SD card:
 
 ```
-sdmc:/switch/aw360.nro                    Trishula (anywhere hbmenu lists it)
+sdmc:/switch/Trishula.nro                 Trishula (anywhere hbmenu lists it)
 sdmc:/aw360/game/                         your extracted game: default.xex, BCGame/, ...
 sdmc:/aw360/cache/mantra_shaders.mshc     your shader cache
 sdmc:/aw360/user/0000000000000000/        optional: your DLC, copied from the PC port's
