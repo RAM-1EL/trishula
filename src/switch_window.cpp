@@ -114,35 +114,59 @@ void PumpUI() {
 }  // namespace aw360
 
 // ---- frame counter (L3 + R3), drawn by the presenter as filled rectangles ----------------
+// "29.8/60 1080P": frames per second, the frame-rate limit in force (-- for none) and the
+// render height, so a limit or a resolution that didn't take shows at a glance. Green at
+// the limit, yellow below it (from 25), red under 25.
 
 namespace {
 std::atomic<bool> g_overlay_on{false};
 std::atomic<int> g_overlay_tenths{0};  // frames per second x 10
+std::atomic<int> g_overlay_limit{30};  // 0 = none
+std::atomic<int> g_overlay_height{720};
 
-// 3x5 digits, one row per 3 bits (top row first, high bit left).
-constexpr uint8_t kGlyphs[10][5] = {
+// 3x5 glyphs, one row per 3 bits (top row first, high bit left).
+constexpr uint8_t kDigits[10][5] = {
     {7, 5, 5, 5, 7}, {2, 6, 2, 2, 7}, {7, 1, 7, 4, 7}, {7, 1, 7, 1, 7}, {5, 5, 7, 1, 1},
     {7, 4, 7, 1, 7}, {7, 4, 7, 5, 7}, {7, 1, 1, 1, 1}, {7, 5, 7, 5, 7}, {7, 5, 7, 1, 7}};
+constexpr uint8_t kSlash[5] = {1, 1, 2, 4, 4};
+constexpr uint8_t kP[5] = {7, 5, 7, 4, 4};
+constexpr uint8_t kDash[5] = {0, 0, 7, 0, 0};
 constexpr int kCell = 5, kX = 16, kY = 16, kPad = 6;
+
+const uint8_t* Glyph(char c) {
+  if (c >= '0' && c <= '9') return kDigits[c - '0'];
+  if (c == '/') return kSlash;
+  if (c == 'P') return kP;
+  if (c == '-') return kDash;
+  return nullptr;  // '.' and ' ' are drawn apart
+}
 }  // namespace
 
 namespace aw360 {
 void OverlayToggle() { g_overlay_on.store(!g_overlay_on.load()); }
 void OverlaySetFps(double fps) { g_overlay_tenths.store(int(fps * 10.0 + 0.5)); }
+void OverlaySetInfo(int limit, int height) {
+  g_overlay_limit.store(limit);
+  g_overlay_height.store(height);
+}
 }  // namespace aw360
 
 extern "C" int aw360_overlay_rects(int layer, VkClearRect* rects, int max, float color[4]) {
   if (!g_overlay_on.load(std::memory_order_relaxed)) return 0;
-  int tenths = std::min(g_overlay_tenths.load(std::memory_order_relaxed), 9999);
-  // "NN.N": digits, then a dot, then the tenth.
-  int digits[4], count = 0;
-  int whole = tenths / 10;
-  if (whole >= 100) digits[count++] = whole / 100 % 10;
-  if (whole >= 10) digits[count++] = whole / 10 % 10;
-  digits[count++] = whole % 10;
-  digits[count++] = tenths % 10;
-  const int glyph_w = 3 * kCell, gap = kCell, dot_w = kCell + gap;
-  const int width = count * (glyph_w + gap) - gap + dot_w;
+  const int tenths = std::min(g_overlay_tenths.load(std::memory_order_relaxed), 9999);
+  const int limit = g_overlay_limit.load(std::memory_order_relaxed);
+  const int height = g_overlay_height.load(std::memory_order_relaxed);
+  char text[32];
+  char limit_text[8];
+  if (limit > 0) snprintf(limit_text, sizeof limit_text, "%d", std::min(limit, 999));
+  else snprintf(limit_text, sizeof limit_text, "--");
+  snprintf(text, sizeof text, "%d.%d/%s %dP", tenths / 10, tenths % 10, limit_text,
+           std::min(height, 9999));
+  // Widths: glyphs 3 cells, the dot 1, the space 2, a cell of gap after each.
+  auto width_of = [](char c) { return c == '.' ? 1 : c == ' ' ? 2 : 3; };
+  int width = 0;
+  for (const char* c = text; *c; ++c) width += (width_of(*c) + 1) * kCell;
+  width -= kCell;
   auto rect = [&](int x, int y, int w, int h) -> VkClearRect {
     VkClearRect r{};
     r.rect.offset = {x, y};
@@ -156,23 +180,28 @@ extern "C" int aw360_overlay_rects(int layer, VkClearRect* rects, int max, float
     rects[0] = rect(kX - kPad, kY - kPad, width + 2 * kPad, 5 * kCell + 2 * kPad);
     return 1;
   }
-  // Green from 29.5 up, yellow from 25, red below.
-  const bool full = tenths >= 295, ok = tenths >= 250;
+  const int target = (limit > 0 ? limit : 30) * 10 - 5;
+  const bool full = tenths >= target, ok = tenths >= 250;
   color[0] = full ? 0.2f : 1.0f;
   color[1] = full || ok ? 1.0f : 0.25f;
   color[2] = 0.2f;
   color[3] = 1.0f;
   int n = 0, x = kX;
-  for (int i = 0; i < count && n < max; ++i) {
-    if (i == count - 1) {  // the dot before the tenth
-      rects[n++] = rect(x, kY + 4 * kCell, kCell, kCell);
-      x += dot_w;
+  for (const char* c = text; *c; ++c) {
+    if (*c == '.' && n < max) rects[n++] = rect(x, kY + 4 * kCell, kCell, kCell);
+    if (const uint8_t* g = Glyph(*c)) {
+      // One rectangle per run of lit cells in a row.
+      for (int row = 0; row < 5; ++row) {
+        for (int col = 0; col < 3;) {
+          if (!(g[row] >> (2 - col) & 1)) { ++col; continue; }
+          int end = col;
+          while (end < 3 && (g[row] >> (2 - end) & 1)) ++end;
+          if (n < max) rects[n++] = rect(x + col * kCell, kY + row * kCell, (end - col) * kCell, kCell);
+          col = end;
+        }
+      }
     }
-    for (int row = 0; row < 5; ++row)
-      for (int col = 0; col < 3; ++col)
-        if ((kGlyphs[digits[i]][row] >> (2 - col) & 1) && n < max)
-          rects[n++] = rect(x + col * kCell, kY + row * kCell, kCell, kCell);
-    x += glyph_w + gap;
+    x += (width_of(*c) + 1) * kCell;
   }
   return n;
 }

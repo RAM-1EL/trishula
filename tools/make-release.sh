@@ -26,7 +26,9 @@ cat > "$STAGE/aw360/env.txt.example" <<'EOF'
 # Trishula options: rename this file env.txt to use it. One NAME=value per line.
 # Frame-rate limit: 30 (the game's own, default), 60, or 0 (none).
 #AW360_FPS=60
-# 3D rendering height: 720 (default) or 1080 (sharper, much slower; with AW360_WINDOW=1080).
+# Started on the dock: 1080p; handheld: 720p. AW360_DOCK_1080=0 keeps 720p on the dock.
+#AW360_DOCK_1080=0
+# 3D rendering height, forced: 720 or 1080 (with AW360_WINDOW=1080; slow in handheld mode).
 #MANTRA_RENDER_SCALE=1080
 #AW360_WINDOW=1080
 # MB of game files kept in memory (default 192, 0 = off).
@@ -44,9 +46,9 @@ EXPERIMENTAL SOFTWARE, USE IT AT YOUR OWN RISK. Running homebrew on the Switch 2
 kaiHEN is unofficial and carries risks, up to bricking the console. Trishula writes only to
 the SD card, never to the console's storage, but it comes with no warranty of any kind.
 
-Performance: 720p at 30 fps, meant to hold steady. Occasional drops and short freezes come
-from the game's own engine and happen on the Xbox 360 and the PS3 too. 720p/30 is the limit
-of this port: image quality and frame rate cannot be raised.
+Performance: 30 fps, meant to hold steady; 720p in handheld mode, 1080p when started on the
+dock. Occasional drops and short freezes come from the game's own engine and happen on the
+Xbox 360 and the PS3 too. 30 fps is the limit of this port. L3 + R3 shows a frame counter.
 
 Full install guide: INSTALL.md (in this zip). The short version:
 

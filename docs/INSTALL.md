@@ -75,6 +75,8 @@ A card reader is recommended: the game is thousands of files, slow to copy over 
 ## 3. Run
 
 Start **Trishula.nro** from hbmenu (under kaiHEN, hbmenu lists homebrew by file name).
+Started on the dock, it runs at 1080p; in handheld mode, at 720p (the mode is picked at
+launch: restart after docking or undocking). **L3 + R3** shows a frame counter.
 The first launch takes longer while the shader cache loads. Quit: hold **ZL + ZR + Minus**.
 
 Saves are written to `sdmc:/aw360/user/`, in the same layout as the PC port and Xenia: the
@@ -91,4 +93,4 @@ Saves are written to `sdmc:/aw360/user/`, in the same layout as the PC port and 
 | Crash | report it with `sdmc:/aw360/aw360.log` and `sdmc:/aw360/boot.txt` |
 
 Options (frame rate, resolution, read cache, diagnostics): [options.md](options.md). The
-defaults are the recommended settings; 720p at 30 fps is the limit of this port.
+defaults are the recommended settings; 30 fps is the limit of this port.

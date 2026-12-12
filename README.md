@@ -17,14 +17,14 @@ renderer runs on OunceVK, its XMA audio on audren, its files on the SD card.
 
 ## Status (1.0)
 
-- **720p, 30 fps**, in handheld mode, with sound, music and saves. The frame rate is meant
-  to hold steady at 30.
+- **30 fps**, at **720p** in handheld mode and **1080p** when started on the dock (switched
+  at launch), with sound, music and saves. The frame rate is meant to hold steady at 30.
+  L3 + R3 shows a frame counter.
 - Occasional drops and short freezes (60-150 ms) when the game streams in a new area,
   effect or line of text: they come from the game's own engine (Unreal Engine 3) and
   happen the same way on the Xbox 360 and the PS3.
-- 720p at 30 fps is the limit of this port: better image quality or a higher frame rate is
-  out of reach on the Switch 2. The 1080p and 60 fps options (docs/options.md) are there
-  for experiments only and cost frames.
+- 30 fps is the limit of this port: 60 fps (docs/options.md) is out of reach on the Switch
+  2, and 1080p in handheld mode costs frames.
 
 ### Known issues
 

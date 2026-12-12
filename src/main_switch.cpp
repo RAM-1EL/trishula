@@ -61,10 +61,13 @@ bool OpenWindow(rex::ui::Presenter* presenter);
 void PumpUI();
 void OverlayToggle();
 void OverlaySetFps(double fps);
+void OverlaySetInfo(int limit, int height);
+int FrameRateLimit();
 #endif
 }  // namespace aw360
 
 extern "C" void aw360_boot_mark(const char* what);
+static int g_render_height = 720;  // the 3D render height, for the frame counter
 extern "C" [[noreturn]] void aw360_fatal(const char* msg);
 extern "C" void aw360_thread_report(FILE* out, double window_s);
 extern "C" void aw360_prof_start();
@@ -254,13 +257,31 @@ int run(int argc, char** argv) {
     }
     fclose(f);
   }
+  // Docked at launch: render and show at 1080p (the console runs faster there); handheld
+  // keeps 720p. Only when env.txt sets neither, and not with AW360_DOCK_1080=0. Read once:
+  // moving to or from the dock takes a restart. appletGetOperationMode only reads the
+  // mode libounce got from the applet service at start (handheld if it got none).
+  {
+    const char* dock = getenv("AW360_DOCK_1080");
+    const bool docked = appletGetOperationMode() == AppletOperationMode_Console;
+    aw360_boot_mark(docked ? "mode: docked" : "mode: handheld");
+    if (docked && !(dock && strcmp(dock, "0") == 0) && !getenv("MANTRA_RENDER_SCALE") &&
+        !getenv("AW360_WINDOW")) {
+      setenv("MANTRA_RENDER_SCALE", "1080", 1);
+      setenv("AW360_WINDOW", "1080", 1);
+      aw360_boot_mark("docked: 1080p");
+    }
+  }
 #ifdef AW360_RENDER
   // mantra reads MANTRA_RENDER_SCALE in a static initializer, before env.txt is read: pass it
   // on explicitly (1.5 or 1080 = a 1080p render; with AW360_WINDOW=1080 shown at 1080p).
   if (const char* v = getenv("MANTRA_RENDER_SCALE"); v && *v) {
     double scale = strtod(v, nullptr);
     if (scale >= 100.0) scale /= 720.0;
-    if (scale > 0.0) mantra_set_render_scale(scale);
+    if (scale > 0.0) {
+      mantra_set_render_scale(scale);
+      g_render_height = int(720.0 * scale + 0.5);
+    }
   }
 #endif
   if (aw360_diag) {
@@ -383,6 +404,7 @@ int run(int argc, char** argv) {
       if (fps_dt >= 0.5) {
         const uint64_t sw = swap_count();
         aw360::OverlaySetFps(double(sw - fps_swaps) / fps_dt);
+        aw360::OverlaySetInfo(aw360::FrameRateLimit(), g_render_height);
         fps_swaps = sw;
         fps_last = fps_now;
       }

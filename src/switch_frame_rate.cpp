@@ -58,6 +58,9 @@ uint32_t LoadGuest32(rex::memory::Memory* memory, uint32_t address) {
 
 }  // namespace
 
+// The limit in force, for the frame counter: the game's own 30 until the hook is in.
+int FrameRateLimit() { return g_original.load(std::memory_order_relaxed) ? g_fps : 30; }
+
 // Called by the main loop every frame until it returns true (installed, or nothing to do).
 bool PollFrameRate(rex::Runtime* runtime) {
   static int tries = 0;
