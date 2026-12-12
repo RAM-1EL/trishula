@@ -34,9 +34,18 @@ git -C "$UP" apply "$ROOT/patches/aw360-app.patch"
 cp "$ROOT/patches/asurawrath_manifest_nonvol.toml" "$UP/"
 ln -sfn "$(cd "$GAME_DIR" && pwd)" "$UP/extracted"
 
-# The codegen tool (host build of ReXGlue), then the game code (generated/nonvol).
+# The codegen tool (host build of ReXGlue), then the game code (generated/nonvol). Its preset
+# asks for clang/clang++ by those names: CC/CXX if set, else them, else the newest clang-N.
+find_clang() {  # find_clang clang|clang++
+  if command -v "$1" > /dev/null; then echo "$1"; return; fi
+  compgen -c "$1-" | awk -v p="$1-" 'index($0, p) == 1 && substr($0, length(p) + 1) ~ /^[0-9]+$/' |
+    sort -t- -k2 -n | tail -1
+}
+CC=${CC:-$(find_clang clang)}
+CXX=${CXX:-$(find_clang clang++)}
+[ -n "$CC" ] && [ -n "$CXX" ] || { echo "setup.sh: clang not found (set CC and CXX)" >&2; exit 1; }
 cd "$UP/thirdparty/rexglue"
-cmake --preset linux-amd64
+cmake --preset linux-amd64 -DCMAKE_C_COMPILER="$CC" -DCMAKE_CXX_COMPILER="$CXX"
 cmake --build --preset linux-amd64-release --target rexglue
 cd "$UP"
 thirdparty/rexglue/out/linux-amd64/rexglue codegen asurawrath_manifest_nonvol.toml
