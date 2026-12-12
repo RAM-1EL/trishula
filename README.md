@@ -47,6 +47,9 @@ It is the sister project of **Vajra**, the PS3 version's port.
 
 ## Installing
 
+**First time? Follow the step-by-step guide: [docs/INSTALL.md](docs/INSTALL.md)** (also in
+the release zip as `INSTALL.md`). The short version:
+
 **1. Prepare the game on the PC** (once), in the PC port's launcher:
 
 - Drop your `.iso` on its window and click *Extract*, into a folder you choose. Skip this
@@ -59,8 +62,8 @@ It is the sister project of **Vajra**, the PS3 version's port.
 The launcher keeps its files in its *Files folder* (shown in its settings):
 `Documents\asura_wrath_recomp\` on Windows, `~/.local/share/asura_wrath_recomp/` on Linux.
 
-**2. Copy to the SD card:** unzip `Trishula-1.0.0.zip` to the root of the card, then add
-your files:
+**2. Copy to the SD card:** the `switch` and `aw360` folders of `Trishula-1.0.0.zip` to the
+root of the card, then your files:
 
 | Copy this from the PC | To the SD card |
 |---|---|

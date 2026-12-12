@@ -3,7 +3,8 @@
 #   switch/Trishula.nro           the homebrew (kaiHEN's hbmenu shows the file name)
 #   aw360/game/, aw360/cache/     empty, with a note on what goes there (the user's own files)
 #   aw360/env.txt.example         the options, commented
-#   README.txt, LICENSE.txt, THIRD-PARTY-NOTICES.md
+#   README.txt, INSTALL.md, options.md, RELEASE-NOTES.md, LICENSE.txt,
+#   THIRD-PARTY-NOTICES.md
 # No game content, shader cache or DLC: each user supplies their own.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -33,6 +34,7 @@ cat > "$STAGE/aw360/env.txt.example" <<'EOF'
 EOF
 cp "$ROOT/LICENSE" "$STAGE/LICENSE.txt"
 cp "$ROOT/docs/THIRD-PARTY-NOTICES.md" "$ROOT/docs/RELEASE-NOTES.md" "$STAGE/"
+cp "$ROOT/docs/INSTALL.md" "$ROOT/docs/options.md" "$STAGE/"
 cat > "$STAGE/README.txt" <<EOF
 Trishula $VERSION - Asura's Wrath (Xbox 360) on the Nintendo Switch 2 (kaiHEN)
 
@@ -46,6 +48,8 @@ Performance: 720p at 30 fps, meant to hold steady. Occasional drops and short fr
 from the game's own engine and happen on the Xbox 360 and the PS3 too. 720p/30 is the limit
 of this port: image quality and frame rate cannot be raised.
 
+FIRST TIME? Open INSTALL.md (in this zip): a complete step-by-step guide. The short version:
+
 You need: a Switch 2 running kaiHEN and hbmenu, about 7 GB free on the SD card (12 GB with the DLC), your own
 Asura's Wrath (Xbox 360) disc image or extracted game, and a PC with the PC port,
 asuras-wrath-recomp (github.com/PauloUbirajara/asuras-wrath-recomp).
@@ -57,7 +61,7 @@ asuras-wrath-recomp (github.com/PauloUbirajara/asuras-wrath-recomp).
    Its files are in its Files folder: Documents\asura_wrath_recomp\ on Windows,
    ~/.local/share/asura_wrath_recomp/ on Linux.
 
-2. Unzip this zip to the root of the SD card, then copy:
+2. Copy the switch and aw360 folders of this zip to the root of the SD card, then copy:
    - the extracted game (default.xex, BCGame/, ...)      -> sdmc:/aw360/game/
    - cache/mantra_shaders.mshc from the Files folder     -> sdmc:/aw360/cache/
    - optional, DLC: the 0000000000000000 folder from
