@@ -12,13 +12,21 @@ It is the sister project of **Vajra**, the PS3 version's port.
 
 **No game content is included.** You need your own copy of Asura's Wrath for the Xbox 360.
 
+> **Experimental software. Use it at your own risk.** Running homebrew on the Switch 2
+> through kaiHEN is unofficial and carries risks, up to bricking the console. Trishula is
+> checked to write only to the SD card, never to the console's storage, but it comes with
+> no warranty of any kind (see LICENSE).
+
 ## Status (1.0)
 
-- Runs in handheld mode at **30 fps, 720p**, with sound, music and saves.
-- Short freezes (60-150 ms) when the game prepares a new ship, effect or line of text: they
-  are the game's own loading and happen on a real Xbox 360 too.
-- 1080p (`AW360_WINDOW=1080`) works but is much slower; 60 fps (`AW360_FPS=60`) is possible
-  where the game is light.
+- **720p, 30 fps**, in handheld mode, with sound, music and saves. The frame rate is meant
+  to hold steady at 30.
+- Occasional drops and short freezes (60-150 ms) when the game streams in a new area,
+  effect or line of text: they come from the game's own engine (Unreal Engine 3) and
+  happen the same way on the Xbox 360 and the PS3.
+- 720p at 30 fps is the limit of this port: better image quality or a higher frame rate is
+  out of reach on the Switch 2. The 1080p and 60 fps options (docs/options.md) are there
+  for experiments only and cost frames.
 
 ### Known issues
 

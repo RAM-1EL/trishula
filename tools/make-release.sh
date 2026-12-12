@@ -38,6 +38,14 @@ Trishula $VERSION - Asura's Wrath (Xbox 360) on the Nintendo Switch 2 (kaiHEN)
 
 No game content is included: you need your own copy of the game.
 
+EXPERIMENTAL SOFTWARE, USE IT AT YOUR OWN RISK. Running homebrew on the Switch 2 through
+kaiHEN is unofficial and carries risks, up to bricking the console. Trishula writes only to
+the SD card, never to the console's storage, but it comes with no warranty of any kind.
+
+Performance: 720p at 30 fps, meant to hold steady. Occasional drops and short freezes come
+from the game's own engine and happen on the Xbox 360 and the PS3 too. 720p/30 is the limit
+of this port: image quality and frame rate cannot be raised.
+
 1. Copy everything in this zip to the root of your SD card.
 2. Put your extracted game in sdmc:/aw360/game/ (default.xex, BCGame/, ...).
 3. Put your shader cache (mantra_shaders.mshc, built with the PC port from your game)

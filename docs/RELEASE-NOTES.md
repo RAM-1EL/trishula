@@ -3,10 +3,16 @@
 First release: Asura's Wrath (Xbox 360) on the Nintendo Switch 2, as a kaiHEN homebrew,
 built on asuras-wrath-recomp (commit 9c46c3f) and ReXGlue.
 
+> **Experimental software. Use it at your own risk.** Running homebrew on the Switch 2
+> through kaiHEN is unofficial and carries risks, up to bricking the console. Trishula is
+> checked to write only to the SD card, never to the console's storage, but it comes with
+> no warranty of any kind (see LICENSE).
+
 ## What's in it
 
-- The full game, rendered by the mantra Vulkan renderer on OunceVK: 30 fps at 720p in
-  handheld mode.
+- The full game, rendered by the mantra Vulkan renderer on OunceVK: 720p at a steady
+  30 fps in handheld mode. Occasional drops come from the game's own engine (the same on
+  the Xbox 360 and the PS3); 720p/30 is the limit of this port.
 - XMA audio and music (FFmpeg's decoder) through audren.
 - Saves on the SD card, written in one go (no freeze when saving), compatible with the PC
   port and Xenia (`sdmc:/aw360/user/`).
