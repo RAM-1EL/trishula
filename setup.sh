@@ -48,5 +48,7 @@ cd "$UP/thirdparty/rexglue"
 cmake --preset linux-amd64 -DCMAKE_C_COMPILER="$CC" -DCMAKE_CXX_COMPILER="$CXX"
 cmake --build --preset linux-amd64-release --target rexglue
 cd "$UP"
-thirdparty/rexglue/out/linux-amd64/rexglue codegen asurawrath_manifest_nonvol.toml
+TOOL=thirdparty/rexglue/out/linux-amd64/Release/rexglue  # the preset is multi-config
+[ -x "$TOOL" ] || TOOL=thirdparty/rexglue/out/linux-amd64/rexglue
+"$TOOL" codegen asurawrath_manifest_nonvol.toml
 echo "setup.sh: done. Now ./build.sh"
