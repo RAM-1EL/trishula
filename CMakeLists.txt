@@ -1,11 +1,12 @@
-# aw360: Asura's Wrath (Xbox 360, ReXGlue recomp) for the Switch 2 under kaiHEN.
-# Stage 1: no renderer (null GPU), no audio: the game's CPU side, measured on console.
+# Trishula: Asura's Wrath (Xbox 360, the asuras-wrath-recomp ReXGlue port) for the Switch 2
+# under kaiHEN, with its mantra renderer on OunceVK and XMA audio through audren.
 #
+#   ./setup.sh       (once: the upstream recomp at its pinned commit, our patches, codegen)
 #   ./build.sh       (configure, build, nand-guard, cntvct check, elf2nro)
 #
-# Sources come from the study checkout (../_etude/aw360): ReXGlue with our Switch patches
-# (REX_PLATFORM_SWITCH) and the repo's generated code, which matches the user's own
-# default.xex (checked: image base/size, title id, entry point).
+# Sources come from the upstream checkout (AW360_UPSTREAM): ReXGlue with our Switch patches
+# (REX_PLATFORM_SWITCH) and the game code generated from asurawrath_manifest_nonvol.toml,
+# which matches the retail default.xex (image base/size, title id, entry point).
 cmake_minimum_required(VERSION 3.20)
 project(aw360 LANGUAGES C CXX)
 
@@ -15,15 +16,23 @@ set(CMAKE_C_EXTENSIONS ON)
 set(CMAKE_CXX_EXTENSIONS ON)
 
 get_filename_component(KP "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
-set(AW "${KP}/_etude/aw360")
+# The upstream checkout: setup.sh's upstream/asuras-wrath-recomp, else the study one beside.
+set(AW360_UPSTREAM "" CACHE PATH "asuras-wrath-recomp checkout, patched (setup.sh)")
+if(NOT AW360_UPSTREAM)
+  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/upstream/asuras-wrath-recomp")
+    set(AW360_UPSTREAM "${CMAKE_CURRENT_SOURCE_DIR}/upstream/asuras-wrath-recomp")
+  else()
+    set(AW360_UPSTREAM "${KP}/_etude/aw360")
+  endif()
+endif()
+set(AW "${AW360_UPSTREAM}")
 set(R "${AW}/thirdparty/rexglue")
 set(T "${R}/thirdparty")
 set(GEN "${AW}/generated")
-# Which generated game code: nonvol (ctr/xer/reserved/cr and r14-r31/f14-f31 as locals, from
-# asurawrath_manifest_nonvol.toml) or default (the same without r14-r31: hangs at boot).
-set(AW360_GEN "nonvol" CACHE STRING "generated/<dir> to build the game from")
+# The game code: ctr/xer/reserved/cr and r14-r31/f14-f31 kept in C++ locals
+# (asurawrath_manifest_nonvol.toml; without r14-r31 the game hangs at boot).
+set(AW360_GEN "nonvol")
 
-option(AW360_VIEW_TRACE "Record guest accesses that cross the physical memory views" OFF)
 option(AW360_DIAG "Kernel-call breadcrumbs, dumped to sdmc:/aw360/crumbs.txt every 100 ms" OFF)
 
 add_compile_options(-mcpu=cortex-a78c+crypto -O3 -ffunction-sections -fdata-sections
@@ -31,15 +40,12 @@ add_compile_options(-mcpu=cortex-a78c+crypto -O3 -ffunction-sections -fdata-sect
                     -DFMT_HEADER_ONLY -DSPDLOG_HEADER_ONLY -DREXGLUE_BUILD_CONFIG="Release"
                     -Wno-deprecated-declarations $<$<COMPILE_LANGUAGE:CXX>:-fno-char8_t>
                     "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/include/rex_switch_shim.h")
-if(AW360_VIEW_TRACE)
-    add_compile_definitions(REX_VIEW_TRACE)
-endif()
 include_directories(
     "${CMAKE_CURRENT_SOURCE_DIR}/include" "${R}/include" "${R}" "${R}/src"
     "${T}/fmt/include" "${T}/spdlog/include" "${T}/tomlplusplus/include" "${T}/xxHash"
     "${T}/utfcpp/source" "${T}/cli11/include" "${T}/disruptorplus/include" "${T}/simde"
     "${T}/o1heap/o1heap" "${T}" "${T}/libmspack/cabextract/mspack" "${T}/imgui"
-    "${GEN}" "${GEN}/${AW360_GEN}" "${T}/renderdoc" "${KP}/vajra/switch/sdl3/include")
+    "${GEN}" "${GEN}/${AW360_GEN}" "${T}/renderdoc" "${CMAKE_CURRENT_SOURCE_DIR}/third_party/mini-sdl3/include")
 
 # ---- ReXGlue ---------------------------------------------------------------------------
 set(CORE
@@ -139,12 +145,9 @@ set_source_files_properties("${GEN}/${AW360_GEN}/asurawrath_register.cpp"
     "${GEN}/${AW360_GEN}/asurawrath_init.cpp" PROPERTIES COMPILE_OPTIONS "-O1")
 add_library(asura_recomp STATIC ${GAME_SOURCES})
 # The game's code through Clang (tools/clang-launch.sh): the generated C++ is written for it,
-# and it comes out ~40 % smaller than GCC's and builds 4x faster. AW360_GAME_GCC=ON to compare.
-option(AW360_GAME_GCC "Build the game's generated code with GCC instead of Clang" OFF)
-if(NOT AW360_GAME_GCC)
-    set_target_properties(asura_recomp PROPERTIES
-        CXX_COMPILER_LAUNCHER "${CMAKE_CURRENT_SOURCE_DIR}/tools/clang-launch.sh")
-endif()
+# and it comes out ~40 % smaller than GCC's and builds 4x faster.
+set_target_properties(asura_recomp PROPERTIES
+    CXX_COMPILER_LAUNCHER "${CMAKE_CURRENT_SOURCE_DIR}/tools/clang-launch.sh")
 target_compile_options(asura_recomp PRIVATE -Wno-unused -Wno-unused-label -Wno-unused-variable)
 
 # ---- the renderer: the PC port's mantra on OunceVK ---------------------------------------

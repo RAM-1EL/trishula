@@ -1,0 +1,43 @@
+# Options
+
+Trishula reads `sdmc:/aw360/env.txt` at start: one `NAME=value` per line, `#` for comments.
+Every option is optional; without the file the game runs as tested (30 fps, 720p).
+
+```
+# sdmc:/aw360/env.txt
+AW360_FPS=60
+```
+
+## Frame rate and resolution
+
+| Option | Values | What it does |
+|---|---|---|
+| `AW360_FPS` | `30` (default), `60`, `0` | The frame-rate limit. `30` is the game's own; `60` or `0` (none) also speed up the steps the game wrote for 30 fps (QTE gauges, charges), as the PC port does. The game rarely holds 60 on the Switch 2. |
+| `MANTRA_RENDER_SCALE` | `720` (default), `1080`, or a factor (`1.5`) | The 3D rendering resolution, as a height (any value of 100 or more is divided by 720) or a factor. Higher is sharper and slower. |
+| `AW360_WINDOW` | `720` (default), `1080` | The output size. `1080` with `MANTRA_RENDER_SCALE=1080` renders in full HD; much slower. |
+
+## Memory and files
+
+| Option | Values | What it does |
+|---|---|---|
+| `AW360_READ_CACHE_MB` | `192` (default), `0` (off) | Keeps that many MB of the game's files in memory (1 MB blocks, the least recently used go first), so fights don't reread textures from the SD card. It always leaves 300 MB of memory free. |
+| `AW360_UPLOAD_CACHED` | `1` (default), `0` | Vertex, index and constant data in cached GPU-visible memory: the GPU reads it about 4 times faster than uncached memory. |
+
+## ReXGlue settings
+
+`sdmc:/aw360/config.toml` sets ReXGlue's own settings (cvars), `name = value`, as on the PC
+port. Not needed to play.
+
+## Diagnostics
+
+Files that turn diagnostics on when they exist (their content doesn't matter). Logs are
+written in `sdmc:/aw360/`.
+
+| File | What it gives |
+|---|---|
+| (always) | `aw360.log`, the runtime's log; `boot.txt`, the start-up steps. |
+| `hitch-only.txt` | `hitch.txt`: for each frame over 60 ms, where the main thread was (samples, call chains), time per thread, slow file accesses, the read cache's hits. |
+| `diag.txt` | Everything: thread profile every 5 s (`prof.txt`, `cpu.txt`) and `hitch.txt`. Costs some speed. |
+
+A crash shows only kaiHEN's generic error screen: these files are the way to see what
+happened.

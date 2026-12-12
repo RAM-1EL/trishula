@@ -1,0 +1,104 @@
+# Trishula
+
+<img src="assets/icon-preview.png" width="160" align="right" alt="Trishula's icon: a temple trident over a red 怒">
+
+**Asura's Wrath (Xbox 360) on the Nintendo Switch 2**, as a homebrew for
+[kaiHEN](https://github.com/ouncebrew/kaihen). Trishula is a port of
+[asuras-wrath-recomp](https://github.com/PauloUbirajara/asuras-wrath-recomp), the static
+recompilation of the Xbox 360 game built with ReXGlue, to the Switch 2: its mantra Vulkan
+renderer runs on OunceVK, its XMA audio on audren, its files on the SD card.
+
+It is the sister project of **Vajra**, the PS3 version's port.
+
+**No game content is included.** You need your own copy of Asura's Wrath for the Xbox 360.
+
+## Status (0.9)
+
+- Plays through in handheld mode at **30 fps, 720p**.
+- Sound and music, saves (one fast write), the five add-ons (DLC) when installed.
+- Short freezes (60-150 ms) when the game prepares a new ship, effect or line of text: they
+  are the game's own loading and happen on a real Xbox 360 too.
+- 1080p (`AW360_WINDOW=1080`) works but is much slower; 60 fps (`AW360_FPS=60`) is possible
+  where the game is light.
+
+## What you need
+
+- A Switch 2 running kaiHEN, and hbmenu.
+- Your own **Asura's Wrath (Xbox 360)**, extracted from your disc image (the folder with
+  `default.xex`, `BCGame/`...). The PC port's launcher can extract an `.iso`.
+- The **shader cache** (`mantra_shaders.mshc`) built from your game by the PC port
+  (asuras-wrath-recomp's launcher: *Game data > Shaders*). It is made from the game's files,
+  so it is not distributed either.
+- Optional: your **DLC**, installed with the PC port's launcher (*Game data > DLC*). Build the
+  shader cache again afterwards: each add-on brings its own shaders.
+
+## Installing
+
+Copy to the SD card:
+
+```
+sdmc:/switch/aw360.nro                    Trishula (anywhere hbmenu lists it)
+sdmc:/aw360/game/                         your extracted game: default.xex, BCGame/, ...
+sdmc:/aw360/cache/mantra_shaders.mshc     your shader cache
+sdmc:/aw360/user/0000000000000000/        optional: your DLC, copied from the PC port's
+                                          Files folder (with its Headers/ folder)
+sdmc:/aw360/env.txt                       optional: options (docs/options.md)
+```
+
+Saves go to `sdmc:/aw360/user/` (the same layout as the PC port and Xenia, so they can be
+copied across). Trishula writes only under `sdmc:/aw360/`, never to the console's storage.
+
+Start it from hbmenu. Quit: hold **ZL + ZR + Minus**.
+
+## Options
+
+`sdmc:/aw360/env.txt`, one `NAME=value` per line. See [docs/options.md](docs/options.md):
+frame rate, render resolution, read cache, diagnostics.
+
+## Building
+
+On Linux (or WSL) with devkitPro's devkitA64, [ounce-devkit](https://github.com/ouncebrew)
+(libounce, the switch2 portlibs with OunceVK), Clang and `glslc`:
+
+```bash
+GAME_DIR=/path/to/your/extracted/game ./setup.sh   # once: sources, patches, codegen
+./build.sh                                          # build-nonvol/aw360.nro
+```
+
+`setup.sh` fetches asuras-wrath-recomp at the commit the patches are made for (with ReXGlue
+and its third-party code), applies `patches/`, builds ReXGlue's codegen tool and generates
+the game code from **your** `default.xex`. `build.sh` builds the NRO and, before packing it,
+checks the ELF: `tools/nand-guard.sh` (no function that writes to the console's NAND or
+system storage is linked) and no `cntvct_el0` read (kaiHEN stops a process on it).
+
+Layout:
+
+```
+src/                 the Switch side: window, audio (audren), pads, files, frame rate
+patches/             changes to ReXGlue (Switch platform) and to the recomp (mantra renderer)
+                     plus the codegen manifest (asurawrath_manifest_nonvol.toml)
+include/, ffmpeg/    shims for the Switch toolchain, FFmpeg's config for its XMA decoder
+third_party/         mini-SDL3 headers (from Vajra)
+tools/               nand-guard, patch export, the icon's script
+assets/              the icon
+docs/                options and diagnostics
+```
+
+## Credits
+
+- **asuras-wrath-recomp** by Paulo Ubirajara (MIT): the recompilation, the mantra renderer,
+  the game fixes Trishula builds on.
+- **ReXGlue** by Tom Clay (BSD-style, derived from **Xenia**): the Xbox 360 recompiler and
+  runtime.
+- **FFmpeg** (LGPL 2.1+): the XMA decoder. Its sources come from ReXGlue's copy, built as in
+  `ffmpeg/`; this repository is what you need to rebuild and relink it.
+- **kaiHEN** and **ounce-devkit** (libounce, OunceVK) by ouncebrew.
+- Port to the Switch 2: RAMIEL.
+
+Asura's Wrath is © CAPCOM. Trishula is a fan project, not affiliated with or endorsed by
+CAPCOM or Nintendo.
+
+## License
+
+The code in this repository is under the MIT license ([LICENSE](LICENSE)). The patches in
+`patches/` change upstream code and keep its licenses.
