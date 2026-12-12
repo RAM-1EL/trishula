@@ -18,5 +18,12 @@ if aarch64-none-elf-objdump -d "$B/aw360.elf" | grep -qP '\tmrs\t.*cntvct_el0'; 
 fi
 # Trishula: the name in hbmenu; assets/icon.jpg (tools/make-icon.py) its icon.
 nacptool --create "Trishula: Asura's Wrath (360)" "RAMIEL" "0.9.0" "$B/aw360.nacp"
+# nacptool fills languages 0-11 only: copy them into 12-15 (Korean, Chinese, Brazilian
+# Portuguese), else a console set to one of those shows "Unknown author".
+python3 -I -c '
+import sys
+p = sys.argv[1]; d = bytearray(open(p, "rb").read())
+for i in range(12, 16): d[i * 0x300:(i + 1) * 0x300] = d[0:0x300]
+open(p, "wb").write(d)' "$B/aw360.nacp"
 elf2nro "$B/aw360.elf" "$B/aw360.nro" --nacp="$B/aw360.nacp" --icon="$ROOT/assets/icon.jpg"
 ls -la "$B/aw360.nro"
