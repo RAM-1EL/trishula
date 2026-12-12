@@ -1,0 +1,731 @@
+diff --git a/src/game/spin_wait.cpp b/src/game/spin_wait.cpp
+index e6fe4a2..21bb0a3 100644
+--- a/src/game/spin_wait.cpp
++++ b/src/game/spin_wait.cpp
+@@ -18,11 +18,20 @@
+ #include <rex/ppc/context.h>
+ #include <rex/ppc/func.h>
+ 
++#ifdef AW360_DIAG
++extern "C" void aw360_crumb_enter(const char* name, uint32_t guest_lr);
++extern "C" void aw360_crumb_leave();
++#endif
++
+ namespace {
+ 
+ // One turn of a wait that goes on. One wait is a run of turns on this thread
+ // less than 1 ms apart (a one-off poll never gets past the first yield).
+ void WaitTurn() {
++#ifdef AW360_DIAG
++  aw360_crumb_enter("(spin_wait: GPU fence/query turn)", 0);
++  aw360_crumb_leave();
++#endif
+   using Clock = std::chrono::steady_clock;
+   thread_local Clock::time_point last;
+   thread_local uint32_t turns = 0;
+diff --git a/src/mantra_renderer/buffer_cache.cpp b/src/mantra_renderer/buffer_cache.cpp
+index 9443519..782c946 100644
+--- a/src/mantra_renderer/buffer_cache.cpp
++++ b/src/mantra_renderer/buffer_cache.cpp
+@@ -3,6 +3,9 @@
+ #include <cstdlib>
+ #include "mantra_log.h"
+ #include "vk_image.h"
++#ifdef __SWITCH__
++#include "native_command_processor.h"  // g_guest_swaps
++#endif
+ 
+ #include <algorithm>
+ 
+@@ -57,6 +60,9 @@ void BufferCache::Shutdown() {
+   blocks_.clear();
+   free_blocks_.clear();
+   retired_blocks_.clear();
++#ifdef __SWITCH__
++  filled_blocks_.clear();
++#endif
+   current_block_ = -1;
+   page_epochs_.reset();
+   region_writes_.reset();
+@@ -101,10 +107,28 @@ bool BufferCache::EntryValid(Entry& entry, const Key& key) {
+   if (!entry.valid) {
+     return false;
+   }
++#ifdef __SWITCH__
++  // No write faults under kaiHEN (page protection is a no-op): compare the guest bytes.
++  // Hashing on every draw took 60 % of the GPU thread in play (big static meshes drawn many
++  // times a frame): ranges of kHashPerFrameBytes or more are checked once per guest frame,
++  // smaller ones (per-draw dynamic data, cheap to hash) on every lookup.
++  constexpr uint32_t kHashPerFrameBytes = 16 * 1024;
++  const uint64_t frame = rex::graphics::native::g_guest_swaps.load(std::memory_order_relaxed);
++  if (key.length >= kHashPerFrameBytes && entry.checked_frame == frame) {
++    return true;
++  }
++  const uint8_t* src = Translate(key.start);
++  if (!src || XXH3_64bits(src, key.length) != entry.guest_hash) {
++    entry.valid = false;
++    return false;
++  }
++  entry.checked_frame = frame;
++#else
+   if (!RangeUnchanged(key.start, key.length, entry.upload_epoch, entry.checked_epoch)) {
+     entry.valid = false;
+     return false;
+   }
++#endif
+   return true;
+ }
+ 
+@@ -214,6 +238,10 @@ void BufferCache::Commit(const Key& key, const Data& data) {
+   entry->upload_epoch = reserve_epoch_;
+   entry->checked_epoch = reserve_epoch_;
+   entry->valid = true;
++#ifdef __SWITCH__
++  if (const uint8_t* src = Translate(key.start)) entry->guest_hash = XXH3_64bits(src, key.length);
++  entry->checked_frame = rex::graphics::native::g_guest_swaps.load(std::memory_order_relaxed);
++#endif
+   ++stats_.uploads;
+   stats_.upload_bytes += data.size;
+   (void)key;
+@@ -238,6 +266,23 @@ BufferCache::Block* BufferCache::AllocateSpace(VkDeviceSize size, uint64_t submi
+       free_blocks_.push_back(uint32_t(blocks_.size() - 1));
+     }
+   }
++#ifdef __SWITCH__
++  if (free_blocks_.empty()) {
++    // Normally retired one block ahead (below); if the GPU still reads it, stream this one.
++    if (filled_blocks_.size() > 1 || (filled_blocks_.size() == 1 && current_block_ < 0)) {
++      RetireOldestBlock(submission);
++    }
++    if (free_blocks_.empty()) return nullptr;
++  }
++  if (current_block_ >= 0) filled_blocks_.push_back(uint32_t(current_block_));
++  current_block_ = int32_t(free_blocks_.back());
++  free_blocks_.pop_back();
++  // Out of fresh blocks: retire the oldest now, so it is free (the GPU done with it) by
++  // the time this one is full.
++  if (free_blocks_.empty() && blocks_.size() >= kMaxBlocks && !filled_blocks_.empty()) {
++    RetireOldestBlock(submission);
++  }
++#else
+   if (free_blocks_.empty()) {
+     Reset(submission);
+     if (free_blocks_.empty()) {
+@@ -246,6 +291,7 @@ BufferCache::Block* BufferCache::AllocateSpace(VkDeviceSize size, uint64_t submi
+   }
+   current_block_ = int32_t(free_blocks_.back());
+   free_blocks_.pop_back();
++#endif
+   current_offset_ = size;
+   offset = 0;
+   return &blocks_[current_block_];
+@@ -273,6 +319,24 @@ bool BufferCache::CreateBlock(Block& block) {
+   return true;
+ }
+ 
++#ifdef __SWITCH__
++void BufferCache::RetireOldestBlock(uint64_t submission) {
++  const uint32_t index = filled_blocks_.front();
++  filled_blocks_.erase(filled_blocks_.begin());
++  const VkBuffer buffer = blocks_[index].buffer;
++  for (auto it = entries_.begin(); it != entries_.end();) {
++    if (it->second.data.buffer == buffer && &it->second != reserving_) {
++      it = entries_.erase(it);
++    } else {
++      ++it;
++    }
++  }
++  blocks_[index].last_submission = submission;
++  retired_blocks_.push_back(index);
++  ++stats_.resets;
++}
++#endif
++
+ void BufferCache::Reset(uint64_t submission) {
+   // Every reader of the current contents is at most `submission`.
+   entries_.clear();
+@@ -287,6 +351,9 @@ void BufferCache::Reset(uint64_t submission) {
+   }
+   current_block_ = -1;
+   current_offset_ = 0;
++#ifdef __SWITCH__
++  filled_blocks_.clear();
++#endif
+   ++stats_.resets;
+   MANTRA_DEBUG("buffer cache: dropped all entries ({} blocks retired)", retired_blocks_.size());
+ }
+diff --git a/src/mantra_renderer/buffer_cache.h b/src/mantra_renderer/buffer_cache.h
+index 30a8b13..7df2360 100644
+--- a/src/mantra_renderer/buffer_cache.h
++++ b/src/mantra_renderer/buffer_cache.h
+@@ -126,6 +126,10 @@ class BufferCache {
+     uint32_t upload_epoch = 0;   // epoch read before the range was protected
+     uint32_t checked_epoch = 0;  // global epoch at the last successful check
+     bool valid = false;
++#ifdef __SWITCH__
++    uint64_t guest_hash = 0;  // kaiHEN delivers no write faults: checked by hash instead
++    uint64_t checked_frame = ~0ull;  // guest swap count at the last hash match
++#endif
+   };
+   struct Block {
+     VkBuffer buffer = VK_NULL_HANDLE;
+@@ -162,6 +166,14 @@ class BufferCache {
+   std::vector<Block> blocks_;
+   std::vector<uint32_t> free_blocks_;      // ready to be filled
+   std::vector<uint32_t> retired_blocks_;   // dropped by a reset, maybe still read
++#ifdef __SWITCH__
++  // Blocks filled before the current one, oldest first. With hash validation every changed
++  // buffer is re-uploaded each frame, so the 8 blocks fill in seconds; dropping the whole
++  // cache then made the next frame re-upload the whole scene (a 60-150 ms hitch). Instead
++  // the oldest block alone is retired (its entries dropped), ahead of need.
++  std::vector<uint32_t> filled_blocks_;
++  void RetireOldestBlock(uint64_t submission);
++#endif
+   int32_t current_block_ = -1;
+   VkDeviceSize current_offset_ = 0;
+   Entry* reserving_ = nullptr;
+diff --git a/src/mantra_renderer/draw_pipelines.cpp b/src/mantra_renderer/draw_pipelines.cpp
+index 01ea6b7..15e74bc 100644
+--- a/src/mantra_renderer/draw_pipelines.cpp
++++ b/src/mantra_renderer/draw_pipelines.cpp
+@@ -238,6 +238,9 @@ void DrawPipelines::SaveCache() {
+   if (std::FILE* file = std::fopen(temp.string().c_str(), "wb")) {
+     const bool ok = std::fwrite(data.data(), 1, size, file) == size;
+     if (std::fclose(file) == 0 && ok) {
++      #ifdef __SWITCH__  // the SD card's rename does not replace an existing file
++      { std::error_code rm_ec; std::filesystem::remove(cache_path_, rm_ec); }
++#endif
+       std::filesystem::rename(temp, cache_path_, ec);
+       if (!ec) cache_saved_changes_ = changes;
+     }
+diff --git a/src/mantra_renderer/guest_draw.cpp b/src/mantra_renderer/guest_draw.cpp
+index 3ebde1d..e470ccc 100644
+--- a/src/mantra_renderer/guest_draw.cpp
++++ b/src/mantra_renderer/guest_draw.cpp
+@@ -457,6 +457,28 @@ void NativeCommandProcessor::PrepareTextures(const MantraShader* vs, const Mantr
+     }
+     const mantra::TextureCache::Binding binding = texture_cache_.Get(fetch, *this);
+     ++draw_textures_;
++    // Debug: MANTRA_LOG_PS_TEXTURES=<ps hash> logs the textures of that pixel shader's first
++    // draws (guest format, size, mips, filters; host view size), to see what a costly
++    // shader samples.
++    static const uint64_t log_ps = [] {
++      const char* env = std::getenv("MANTRA_LOG_PS_TEXTURES");
++      return env && *env ? std::strtoull(env, nullptr, 16) : 0ull;
++    }();
++    static uint32_t log_ps_lines = 0;
++    if (log_ps && ps && ps->cache_entry && ps->cache_entry->exact_hash == log_ps &&
++        log_ps_lines < 400) {
++      ++log_ps_lines;
++      MANTRA_INFO("ps texture slot {}: fmt {} dim {} {}x{} tiled {} base {:08X} mip {:08X} "
++                  "mips {}..{} packed {} filters min {} mag {} mip {} aniso {} lod_bias {} -> "
++                  "host {}x{} view {}",
++                  slot, uint32_t(fetch.format), uint32_t(fetch.dimension),
++                  fetch.size_2d.width + 1, fetch.size_2d.height + 1, fetch.tiled,
++                  fetch.base_address << 12, fetch.mip_address << 12, fetch.mip_min_level,
++                  fetch.mip_max_level, fetch.packed_mips, uint32_t(fetch.min_filter),
++                  uint32_t(fetch.mag_filter), uint32_t(fetch.mip_filter),
++                  uint32_t(fetch.aniso_filter), fetch.lod_bias, binding.width, binding.height,
++                  binding.view ? "ok" : "placeholder");
++    }
+     if (uint64_t(binding.width) * binding.height >
+         uint64_t(draw_max_texture_ >> 16) * (draw_max_texture_ & 0xFFFF)) {
+       draw_max_texture_ = (std::min(binding.width, 0xFFFFu) << 16) | std::min(binding.height, 0xFFFFu);
+@@ -1712,6 +1734,32 @@ NativeCommandProcessor::DrawResult NativeCommandProcessor::DrawGuest(
+       }
+       return set;
+     }();
++    // Debug: MANTRA_LOG_PS_STATE=<ps hash> logs the output state of that pixel shader's first
++    // draws (color mask, depth, alpha test, blend), even when skipped.
++    static const uint64_t log_state_ps = [] {
++      const char* env = std::getenv("MANTRA_LOG_PS_STATE");
++      return env && *env ? std::strtoull(env, nullptr, 16) : 0ull;
++    }();
++    static uint32_t log_state_lines = 0;
++    if (log_state_ps && ps && ps->cache_entry && ps->cache_entry->exact_hash == log_state_ps &&
++        log_state_lines < 2000) {
++      ++log_state_lines;
++      const RegisterFile& r = *register_file_;
++      const auto depth = r.Get<reg::RB_DEPTHCONTROL>();
++      const auto cc = r.Get<reg::RB_COLORCONTROL>();
++      MANTRA_INFO("ps state: color_mask {:08X} depth enable {} write {} func {} stencil {} "
++                  "alpha_test {} func {} ref {:08X} blend0 {:08X} modecontrol {:08X} "
++                  "color_info0 {:08X} depth_info {:08X} indices {} scissor {:08X}-{:08X} "
++                  "window_offset {:08X} surface_info {:08X} screen_br {:08X}",
++                  r[XE_GPU_REG_RB_COLOR_MASK], depth.z_enable, depth.z_write_enable,
++                  uint32_t(depth.zfunc), depth.stencil_enable, cc.alpha_test_enable,
++                  uint32_t(cc.alpha_func), r[XE_GPU_REG_RB_ALPHA_REF],
++                  r[XE_GPU_REG_RB_BLENDCONTROL0], r[XE_GPU_REG_RB_MODECONTROL],
++                  r[XE_GPU_REG_RB_COLOR_INFO], r[XE_GPU_REG_RB_DEPTH_INFO], index_count,
++                  r[XE_GPU_REG_PA_SC_WINDOW_SCISSOR_TL], r[XE_GPU_REG_PA_SC_WINDOW_SCISSOR_BR],
++                  r[XE_GPU_REG_PA_SC_WINDOW_OFFSET], r[XE_GPU_REG_RB_SURFACE_INFO],
++                  r[XE_GPU_REG_PA_SC_SCREEN_SCISSOR_BR]);
++    }
+     if (!skip.empty() &&
+         ((vs->cache_entry && skip.count(vs->cache_entry->exact_hash)) ||
+          (ps && ps->cache_entry && skip.count(ps->cache_entry->exact_hash)))) {
+@@ -1724,6 +1772,41 @@ NativeCommandProcessor::DrawResult NativeCommandProcessor::DrawGuest(
+   std::memset(&key, 0, sizeof(key));
+   key.vertex_module = uint64_t(vs->module);
+   key.pixel_module = ps ? uint64_t(ps->module) : 0;
++#ifdef __SWITCH__
++  // Debug (Switch): MANTRA_FLAT_PS=<ps hash> draws that pixel shader's draws with a flat
++  // magenta shader (no textures, no math), to tell its pixel cost from the rest.
++  static const uint64_t flat_ps = [] {
++    const char* env = std::getenv("MANTRA_FLAT_PS");
++    return env && *env ? std::strtoull(env, nullptr, 16) : 0ull;
++  }();
++  if (flat_ps && ps && ps->cache_entry && ps->cache_entry->exact_hash == flat_ps) {
++    static const uint32_t kFlatFrag[] = {
++0x07230203,0x00010300,0x000d000b,0x0000000d,
++0x00000000,0x00020011,0x00000001,0x0006000b,
++0x00000001,0x4c534c47,0x6474732e,0x3035342e,
++0x00000000,0x0003000e,0x00000000,0x00000001,
++0x0006000f,0x00000004,0x00000004,0x6e69616d,
++0x00000000,0x00000009,0x00030010,0x00000004,
++0x00000007,0x00040047,0x00000009,0x0000001e,
++0x00000000,0x00020013,0x00000002,0x00030021,
++0x00000003,0x00000002,0x00030016,0x00000006,
++0x00000020,0x00040017,0x00000007,0x00000006,
++0x00000004,0x00040020,0x00000008,0x00000003,
++0x00000007,0x0004003b,0x00000008,0x00000009,
++0x00000003,0x0004002b,0x00000006,0x0000000a,
++0x3f800000,0x0004002b,0x00000006,0x0000000b,
++0x00000000,0x0007002c,0x00000007,0x0000000c,
++0x0000000a,0x0000000b,0x0000000a,0x0000000a,
++0x00050036,0x00000002,0x00000004,0x00000000,
++0x00000003,0x000200f8,0x00000005,0x0003003e,
++0x00000009,0x0000000c,0x000100fd,0x00010038
++
++    };
++    static const VkShaderModule flat_module =
++        rex::ui::vulkan::util::CreateShaderModule(vulkan_device_, kFlatFrag, sizeof(kFlatFrag));
++    if (flat_module) key.pixel_module = uint64_t(flat_module);
++  }
++#endif
+ 
+   // Primitive type.
+   bool restart_allowed = false;
+@@ -2112,6 +2195,18 @@ NativeCommandProcessor::DrawResult NativeCommandProcessor::DrawGuest(
+     dfn.vkCmdBindVertexBuffers(cmd, 0, upload.binding_count, upload.binding_buffers,
+                                upload.binding_offsets);
+   }
++#ifdef __SWITCH__
++  // Debug (Switch): MANTRA_ONE_TRIANGLE_PS=<ps hash> draws only the first triangle of that
++  // pixel shader's draws: what is left is the fixed cost of a draw.
++  static const uint64_t one_tri_ps = [] {
++    const char* env = std::getenv("MANTRA_ONE_TRIANGLE_PS");
++    return env && *env ? std::strtoull(env, nullptr, 16) : 0ull;
++  }();
++  if (one_tri_ps && ps && ps->cache_entry && ps->cache_entry->exact_hash == one_tri_ps &&
++      upload.draw_count > 3) {
++    upload.draw_count = 3;
++  }
++#endif
+   if (upload.indexed) {
+     dfn.vkCmdBindIndexBuffer(cmd, upload.index_buffer, upload.index_offset, upload.index_type);
+     dfn.vkCmdDrawIndexed(cmd, upload.draw_count, 1, 0, upload.vertex_offset, 0);
+diff --git a/src/mantra_renderer/native_command_processor.cpp b/src/mantra_renderer/native_command_processor.cpp
+index 745ac61..96df1fe 100644
+--- a/src/mantra_renderer/native_command_processor.cpp
++++ b/src/mantra_renderer/native_command_processor.cpp
+@@ -381,6 +381,12 @@ int NativeCommandProcessor::StartPipelineGuard(const std::filesystem::path& path
+     MANTRA_WARN("pipeline guard: the last run ended early; safety level {} ({})", level,
+                 level == 1 ? "no driver pipeline cache" : "no driver cache, no warm-up");
+   }
++#ifdef __SWITCH__
++  // OunceVK is not the driver this guards against, and the NRO quits with _Exit (and crashed
++  // during the port): every run "ended early" and the level went to 2, so all pipelines were
++  // rebuilt in play on every start. Level 0 unless MANTRA_PIPELINE_SAFETY says otherwise.
++  level = 0;
++#endif
+   if (const char* env = std::getenv("MANTRA_PIPELINE_SAFETY"); env && *env) {
+     level = std::clamp(std::atoi(env), 0, 2);
+   }
+@@ -401,6 +407,9 @@ void NativeCommandProcessor::WritePipelineGuard(bool running) {
+     if (!out) return;
+   }
+   std::error_code ec;
++  #ifdef __SWITCH__  // the SD card's rename does not replace an existing file
++  { std::error_code rm_ec; std::filesystem::remove(pipeline_guard_path_, rm_ec); }
++#endif
+   std::filesystem::rename(temp, pipeline_guard_path_, ec);
+ }
+ 
+@@ -1597,6 +1606,21 @@ bool NativeCommandProcessor::Resolve() {
+         from_7e3 = true;
+       }
+     }
++    if (!rt && mantra::RenderTargetPool::Compact7e3() && msaa == xenos::MsaaSamples::k1X &&
++        mantra::RenderTargetPool::HostColorFormat(color_info.color_format) ==
++            VK_FORMAT_A2B10G10R10_UNORM_PACK32 &&
++        !mantra::RenderTargetPool::IsFloat7e3(color_info.color_format)) {
++      // Compact7e3: the 7e3 target is in the 32 bpp class, under the same key as this
++      // 10:10:10:2 access; viewing it as A2B10G10R10 would give the wrong bits.
++      mantra::RenderTarget* same = render_targets_.FindColor(
++          info.color_original_base, pitch_px, msaa, mantra::RtClass::kColor32);
++      if (same && mantra::RenderTargetPool::IsFloat7e3(same->last_format)) {
++        render_targets_.FlushClears(cmd, *same);
++        same->last_used_frame = frame;
++        rt = same;
++        from_7e3 = true;
++      }
++    }
+     if (!rt) {
+       rt = GetColorTarget(cmd, info.color_original_base, pitch_px, msaa, color_info.color_format,
+                           frame);
+@@ -1661,7 +1685,9 @@ bool NativeCommandProcessor::Resolve() {
+                                 mantra::kColorAttachmentStage, mantra::kColorAttachmentAccess);
+         if (from_7e3) constants.mode = 1;  // float -> the 7e3 bits
+         const VkImageView src_view = render_targets_.GetView(
+-            *rt, from_7e3 ? VK_FORMAT_R16G16B16A16_SFLOAT
++            *rt, from_7e3 ? (rt->key.cls == mantra::RtClass::kColor32
++                                 ? VK_FORMAT_B10G11R11_UFLOAT_PACK32
++                                 : VK_FORMAT_R16G16B16A16_SFLOAT)
+                           : mantra::RenderTargetPool::HostColorFormat(color_info.color_format));
+         if (src_view &&
+             copy_pipelines_.Record(cmd, descriptor_pool, src_view,
+@@ -2436,6 +2462,7 @@ void NativeCommandProcessor::CaptureImage(mantra::TrackedImage& image, VkFormat
+   switch (format) {
+     case VK_FORMAT_R8G8B8A8_UNORM:
+     case VK_FORMAT_A2B10G10R10_UNORM_PACK32:
++    case VK_FORMAT_B10G11R11_UFLOAT_PACK32:
+     case VK_FORMAT_R16G16_SFLOAT:
+     case VK_FORMAT_R32_SFLOAT: texel_size = 4; break;
+     case VK_FORMAT_R16G16B16A16_SFLOAT:
+@@ -3289,6 +3316,9 @@ void NativeCommandProcessor::KeepForNextCacheBuild(uint64_t hash, bool is_pixel,
+     const bool ok = std::fwrite(microcode, 1, byte_count, file) == byte_count;
+     std::fclose(file);
+     if (ok) {
++      #ifdef __SWITCH__  // the SD card's rename does not replace an existing file
++      { std::error_code rm_ec; std::filesystem::remove(path, rm_ec); }
++#endif
+       std::filesystem::rename(temporary, path, ec);
+       MANTRA_DEBUG("shader {:016X} is not in the cache exactly; kept for the launcher to add", hash);
+       return;
+diff --git a/src/mantra_renderer/pipeline_store.cpp b/src/mantra_renderer/pipeline_store.cpp
+index 862d9c4..0af19ee 100644
+--- a/src/mantra_renderer/pipeline_store.cpp
++++ b/src/mantra_renderer/pipeline_store.cpp
+@@ -119,6 +119,9 @@ bool PipelineStore::Open(const std::filesystem::path& path, std::vector<StoredSh
+   // Closed before the rename: Windows won't rename a file that is still open.
+   std::fclose(file_);
+   file_ = nullptr;
++  #ifdef __SWITCH__  // the SD card's rename does not replace an existing file
++  { std::error_code rm_ec; std::filesystem::remove(path, rm_ec); }
++#endif
+   std::filesystem::rename(temp, path, ec);
+   if (ec) {
+     MANTRA_WARN("pipeline store: cannot replace {}: {}", path.string(), ec.message());
+@@ -132,10 +135,26 @@ bool PipelineStore::Open(const std::filesystem::path& path, std::vector<StoredSh
+     Close();
+     return false;
+   }
++#ifdef __SWITCH__
++  // Started once the file is open for appending: the records queued by the rewrite above
++  // land after its header, then everything added during play.
++  writer_ = std::thread([this] { WriterLoop(); });
++#endif
+   return true;
+ }
+ 
+ void PipelineStore::Close() {
++#ifdef __SWITCH__
++  if (writer_.joinable()) {
++    {
++      std::lock_guard<std::mutex> lock(pending_mutex_);
++      writer_stop_ = true;
++    }
++    pending_cv_.notify_all();
++    writer_.join();
++    writer_stop_ = false;
++  }
++#endif
+   if (file_) {
+     std::fclose(file_);
+     file_ = nullptr;
+@@ -144,22 +163,29 @@ void PipelineStore::Close() {
+   pipelines_.clear();
+ }
+ 
++// Records go straight to the file, or (Switch) to the writer thread's queue.
++#ifdef __SWITCH__
++#define Emit(data, size) Put(data, size)
++#else
++#define Emit(data, size) std::fwrite(data, 1, size, file_)
++#endif
++
+ void PipelineStore::WriteShader(const StoredShader& s) {
+   const uint8_t tag = kShaderTag, is_pixel = s.is_pixel;
+   const uint32_t count = uint32_t(s.ucode.size());
+-  std::fwrite(&tag, 1, 1, file_);
+-  std::fwrite(&is_pixel, 1, 1, file_);
+-  std::fwrite(&s.hash, sizeof(s.hash), 1, file_);
+-  std::fwrite(&count, sizeof(count), 1, file_);
+-  std::fwrite(s.ucode.data(), sizeof(uint32_t), count, file_);
++  Emit(&tag, (1) * (1));
++  Emit(&is_pixel, (1) * (1));
++  Emit(&s.hash, (sizeof(s.hash)) * (1));
++  Emit(&count, (sizeof(count)) * (1));
++  Emit(s.ucode.data(), (sizeof(uint32_t)) * (count));
+ }
+ 
+ void PipelineStore::WritePipeline(const StoredPipeline& p) {
+   const uint8_t tag = kPipelineTag;
+-  std::fwrite(&tag, 1, 1, file_);
+-  std::fwrite(&p.vs, sizeof(p.vs), 1, file_);
+-  std::fwrite(&p.ps, sizeof(p.ps), 1, file_);
+-  std::fwrite(&p.key, sizeof(p.key), 1, file_);
++  Emit(&tag, (1) * (1));
++  Emit(&p.vs, (sizeof(p.vs)) * (1));
++  Emit(&p.ps, (sizeof(p.ps)) * (1));
++  Emit(&p.key, (sizeof(p.key)) * (1));
+ }
+ 
+ void PipelineStore::AddShader(bool is_pixel, uint64_t hash, const uint32_t* raw_dwords,
+@@ -173,7 +199,9 @@ void PipelineStore::AddShader(bool is_pixel, uint64_t hash, const uint32_t* raw_
+   s.hash = hash;
+   s.ucode.assign(raw_dwords, raw_dwords + dword_count);
+   WriteShader(s);
++#ifndef __SWITCH__
+   std::fflush(file_);
++#endif
+ }
+ 
+ void PipelineStore::AddPipeline(uint64_t vs, uint64_t ps, const PipelineKey& key) {
+@@ -191,7 +219,38 @@ void PipelineStore::AddPipeline(uint64_t vs, uint64_t ps, const PipelineKey& key
+     return;
+   }
+   WritePipeline(p);
++#ifndef __SWITCH__
+   std::fflush(file_);
++#endif
++}
++
++}  // namespace mantra
++
++#ifdef __SWITCH__
++namespace mantra {
++void PipelineStore::Put(const void* data, size_t size) {
++  std::lock_guard<std::mutex> lock(pending_mutex_);
++  const uint8_t* bytes = static_cast<const uint8_t*>(data);
++  pending_.insert(pending_.end(), bytes, bytes + size);
+ }
+ 
++void PipelineStore::WriterLoop() {
++  std::vector<uint8_t> batch;
++  for (;;) {
++    bool stop;
++    {
++      std::unique_lock<std::mutex> lock(pending_mutex_);
++      pending_cv_.wait_for(lock, std::chrono::milliseconds(500), [this] { return writer_stop_; });
++      batch.swap(pending_);
++      stop = writer_stop_;
++    }
++    if (!batch.empty() && file_) {
++      std::fwrite(batch.data(), 1, batch.size(), file_);
++      std::fflush(file_);
++      batch.clear();
++    }
++    if (stop) return;
++  }
++}
+ }  // namespace mantra
++#endif
+diff --git a/src/mantra_renderer/pipeline_store.h b/src/mantra_renderer/pipeline_store.h
+index 12cebcc..6bd83bd 100644
+--- a/src/mantra_renderer/pipeline_store.h
++++ b/src/mantra_renderer/pipeline_store.h
+@@ -12,6 +12,11 @@
+ #include <filesystem>
+ #include <unordered_set>
+ #include <vector>
++#ifdef __SWITCH__
++#include <condition_variable>
++#include <mutex>
++#include <thread>
++#endif
+ 
+ #include "draw_pipelines.h"
+ 
+@@ -48,6 +53,17 @@ class PipelineStore {
+   void WritePipeline(const StoredPipeline& pipeline);
+ 
+   std::FILE* file_ = nullptr;
++#ifdef __SWITCH__
++  // The SD card is slow: records are queued here by the GPU thread and written (and
++  // flushed) by writer_ every half second, instead of an fflush per record on the GPU thread.
++  void Put(const void* data, size_t size);
++  void WriterLoop();
++  std::mutex pending_mutex_;
++  std::condition_variable pending_cv_;
++  std::vector<uint8_t> pending_;
++  bool writer_stop_ = false;
++  std::thread writer_;
++#endif
+   std::unordered_set<uint64_t> shaders_;    // hash ^ pixel bit
+   std::unordered_set<uint64_t> pipelines_;  // XXH3 of the stored record
+ };
+diff --git a/src/mantra_renderer/render_targets.cpp b/src/mantra_renderer/render_targets.cpp
+index 91f31da..7b1a96d 100644
+--- a/src/mantra_renderer/render_targets.cpp
++++ b/src/mantra_renderer/render_targets.cpp
+@@ -1,3 +1,4 @@
++#include <filesystem>
+ #include "render_targets.h"
+ #include "mantra_log.h"
+ 
+@@ -21,6 +22,11 @@ constexpr VkFormat kColor32Formats[] = {
+     VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_FORMAT_R16G16_SNORM,
+     VK_FORMAT_R16G16_SFLOAT,  VK_FORMAT_R32_SFLOAT,
+ };
++// The same plus B10G11R11 (Compact7e3).
++constexpr VkFormat kColor32Formats7e3[] = {
++    VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_FORMAT_R16G16_SNORM,
++    VK_FORMAT_R16G16_SFLOAT,  VK_FORMAT_R32_SFLOAT,             VK_FORMAT_B10G11R11_UFLOAT_PACK32,
++};
+ constexpr VkFormat kColor64Formats[] = {
+     VK_FORMAT_R16G16B16A16_SFLOAT,
+     VK_FORMAT_R16G16B16A16_SNORM,
+@@ -171,6 +177,22 @@ void RenderTargetPool::Collect(uint64_t completed_frame) {
+   });
+ }
+ 
++bool RenderTargetPool::Compact7e3() {
++#ifdef __SWITCH__
++  static const bool on = [] {
++    // Off by default: on console it broke the picture and saved no GPU time (the main pass
++    // costs per draw, not per byte). sdmc:/aw360/hdr32.txt turns it on.
++    std::error_code ec;
++    const bool on = std::filesystem::exists("/aw360/hdr32.txt", ec);
++    MANTRA_INFO("7e3 render targets: {}", on ? "B10G11R11 (32 bpp, hdr32.txt)" : "RGBA16F");
++    return on;
++  }();
++  return on;
++#else
++  return false;
++#endif
++}
++
+ VkFormat RenderTargetPool::HostColorFormat(xenos::ColorRenderTargetFormat format) {
+   using F = xenos::ColorRenderTargetFormat;
+   switch (format) {
+@@ -180,7 +202,8 @@ VkFormat RenderTargetPool::HostColorFormat(xenos::ColorRenderTargetFormat format
+     case F::k_2_10_10_10_AS_10_10_10_10: return VK_FORMAT_A2B10G10R10_UNORM_PACK32;
+     // 7e3 has no host equivalent; fp16 keeps its range and precision.
+     case F::k_2_10_10_10_FLOAT:
+-    case F::k_2_10_10_10_FLOAT_AS_16_16_16_16: return VK_FORMAT_R16G16B16A16_SFLOAT;
++    case F::k_2_10_10_10_FLOAT_AS_16_16_16_16:
++      return Compact7e3() ? VK_FORMAT_B10G11R11_UFLOAT_PACK32 : VK_FORMAT_R16G16B16A16_SFLOAT;
+     case F::k_16_16: return VK_FORMAT_R16G16_SNORM;
+     case F::k_16_16_FLOAT: return VK_FORMAT_R16G16_SFLOAT;
+     case F::k_32_FLOAT: return VK_FORMAT_R32_SFLOAT;
+@@ -456,9 +479,12 @@ RenderTarget* RenderTargetPool::Create(VkCommandBuffer cmd, const RtKey& key, bo
+       return nullptr;
+     }
+     const bool is_64 = key.cls == RtClass::kColor64;
+-    const VkFormat* formats = is_64 ? kColor64Formats : kColor32Formats;
+-    const uint32_t format_count = is_64 ? uint32_t(std::size(kColor64Formats))
+-                                        : uint32_t(std::size(kColor32Formats));
++    const bool with_7e3 = !is_64 && Compact7e3();
++    const VkFormat* formats =
++        is_64 ? kColor64Formats : with_7e3 ? kColor32Formats7e3 : kColor32Formats;
++    const uint32_t format_count = is_64      ? uint32_t(std::size(kColor64Formats))
++                                  : with_7e3 ? uint32_t(std::size(kColor32Formats7e3))
++                                             : uint32_t(std::size(kColor32Formats));
+     created = CreateTrackedImage(device_, formats[0], VK_IMAGE_ASPECT_COLOR_BIT, width, height,
+                                  samples,
+                                  VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+diff --git a/src/mantra_renderer/render_targets.h b/src/mantra_renderer/render_targets.h
+index 73cd43d..4775f32 100644
+--- a/src/mantra_renderer/render_targets.h
++++ b/src/mantra_renderer/render_targets.h
+@@ -122,6 +122,11 @@ class RenderTargetPool {
+   RenderTarget* GetColor(VkCommandBuffer cmd, uint32_t base_tiles, uint32_t pitch_px,
+                          xenos::MsaaSamples msaa, xenos::ColorRenderTargetFormat format,
+                          uint64_t frame, RenderTarget** convert_from = nullptr);
++  // Switch: 7e3 targets in B10G11R11_UFLOAT (32 bpp, like the console's EDRAM) instead of
++  // RGBA16F (64 bpp): half the bandwidth in handheld mode, where the GPU runs out of it.
++  // Loses the 2-bit alpha and some mantissa (6/6/5 bits for 7). Off unless
++  // sdmc:/aw360/hdr32.txt exists (it broke the picture, saved nothing). Always false off the Switch.
++  static bool Compact7e3();
+   static bool IsFloat7e3(xenos::ColorRenderTargetFormat format) {
+     return format == xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT ||
+            format == xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT_AS_16_16_16_16;
+diff --git a/src/mantra_renderer/shader_cache.cpp b/src/mantra_renderer/shader_cache.cpp
+index e569447..895f027 100644
+--- a/src/mantra_renderer/shader_cache.cpp
++++ b/src/mantra_renderer/shader_cache.cpp
+@@ -7,7 +7,7 @@
+ #include <fstream>
+ #include <utility>
+ 
+-#if !defined(_WIN32)
++#if !defined(_WIN32) && !defined(__SWITCH__)  // Switch: no mmap, the cache is read into RAM
+ #include <fcntl.h>
+ #include <sys/mman.h>
+ #include <sys/stat.h>
+@@ -51,7 +51,7 @@ ShaderCache& ShaderCache::operator=(ShaderCache&& other) noexcept {
+ }
+ 
+ void ShaderCache::Release() {
+-#if !defined(_WIN32)
++#if !defined(_WIN32) && !defined(__SWITCH__)  // Switch: no mmap, the cache is read into RAM
+   if (mapping_) munmap(mapping_, mapping_size_);
+ #endif
+   mapping_ = nullptr;
+@@ -71,7 +71,7 @@ bool ShaderCache::Load(const std::filesystem::path& path) {
+   by_normalized_.clear();
+   Release();
+ 
+-#if !defined(_WIN32)
++#if !defined(_WIN32) && !defined(__SWITCH__)  // Switch: no mmap, the cache is read into RAM
+   if (const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC); fd >= 0) {
+     struct stat st {};
+     if (fstat(fd, &st) == 0 && st.st_size > 0) {
+diff --git a/src/mantra_renderer/texture_cache.cpp b/src/mantra_renderer/texture_cache.cpp
+index 8a605dd..8ef8d55 100644
+--- a/src/mantra_renderer/texture_cache.cpp
++++ b/src/mantra_renderer/texture_cache.cpp
+@@ -772,6 +772,9 @@ TextureCache::Binding TextureCache::Get(const xenos::xe_gpu_texture_fetch_t& fet
+   }
+   const bool from_memory = !from_resolve && texture.initialized &&
+                            texture.resolved_image == VK_NULL_HANDLE;
++#ifdef __SWITCH__
++  texture.volatile_data = true;  // no write faults under kaiHEN: hash once per submission
++#endif
+   bool cpu_written = false;
+   if (from_memory && texture.volatile_data) {
+     // Hashed instead of watched (see Texture::volatile_data).
+@@ -782,7 +785,9 @@ TextureCache::Binding TextureCache::Get(const xenos::xe_gpu_texture_fetch_t& fet
+       if (GuestDataHash(texture) != texture.content_hash) {
+         stale = true;
+         texture.unchanged_hashes = 0;
+-      } else if (++texture.unchanged_hashes >= kVolatileSettle) {
++      }
++#ifndef __SWITCH__
++      else if (++texture.unchanged_hashes >= kVolatileSettle) {
+         // Settled: watch it again, then confirm nothing changed meanwhile.
+         texture.volatile_data = false;
+         texture.quick_reloads = 0;
+@@ -791,6 +796,7 @@ TextureCache::Binding TextureCache::Get(const xenos::xe_gpu_texture_fetch_t& fet
+         texture.base_checked = texture.mip_checked = texture.epoch;
+         stale = GuestDataHash(texture) != texture.content_hash;
+       }
++#endif
+     }
+   } else if (from_memory && !stale) {
+     cpu_written = !watcher_->RangeUnchanged(texture.base_start, texture.base_length,
+@@ -1301,10 +1307,12 @@ bool TextureCache::ResolvedValid(uint32_t address) {
+     return false;
+   }
+   ResolveRecord& record = it->second;
++#ifndef __SWITCH__  // no write faults under kaiHEN: a resolved surface is kept until resolved over
+   if (!watcher_->RangeUnchanged(address, record.length, record.epoch, record.checked)) {
+     resolves_.erase(it);
+     return false;
+   }
++#endif
+   return resolved_->Find(address) != nullptr;
+ }
+ 

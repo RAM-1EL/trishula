@@ -1,0 +1,28 @@
+#!/bin/bash
+# Builds aw360.nro (Switch 2, kaiHEN). nand-guard and the cntvct_el0 check run on the ELF
+# before elf2nro.   ./build.sh [base|trace]
+#   (default) game code from generated/nonvol: ctr/xer/reserved/cr and r14-r31/f14-f31 kept in
+#             C++ locals, in build-nonvol/. Episode 1 at 27-30 fps (2026-12-11).
+#   base      generated/default, the same without r14-r31: HANGS AT BOOT every time (main thread
+#             polls a state nobody sets), cause not found yet. Kept to investigate. In build/.
+#   trace     REX_VIEW_TRACE build of the default code, in build-trace/.
+set -euo pipefail
+ROOT=$(cd "$(dirname "$0")" && pwd)
+B=$ROOT/build-nonvol; OPT=OFF; GEN=nonvol
+if [ "${1:-}" = base ]; then B=$ROOT/build; GEN=default; fi
+if [ "${1:-}" = trace ]; then B=$ROOT/build-trace; OPT=ON; GEN=default; fi
+export DEVKITPRO=${DEVKITPRO:-/opt/devkitpro}
+export PATH=$DEVKITPRO/tools/bin:$DEVKITPRO/devkitA64/bin:$PATH
+
+[ -f "$B/build.ninja" ] || cmake -S "$ROOT" -B "$B" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/libounce/cmake/Switch2.cmake" -DAW360_VIEW_TRACE=$OPT -DAW360_GEN=$GEN
+ninja -C "$B" -k 0 -j"${JOBS:-12}" aw360
+
+"$ROOT/../tools/nand-guard.sh" "$B/aw360.elf"
+if aarch64-none-elf-objdump -d "$B/aw360.elf" | grep -qP '\tmrs\t.*cntvct_el0'; then
+    echo "build.sh: cntvct_el0 read in aw360.elf: kaiHEN kills the process on it" >&2
+    exit 1
+fi
+nacptool --create "Asura's Wrath 360 (CPU probe)" "RAMIEL" "0.1.0" "$B/aw360.nacp"
+elf2nro "$B/aw360.elf" "$B/aw360.nro" --nacp="$B/aw360.nacp" --icon="$DEVKITPRO/libounce/default_icon.jpg"
+ls -la "$B/aw360.nro"
