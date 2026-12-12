@@ -377,7 +377,7 @@ uint64_t g_io_calls[2], g_io_bytes[2], g_io_us[2];  // [0] reads, [1] writes, si
 void io_note(int fd, char op, size_t bytes, int64_t start_us, int64_t end_us) {
   const uint32_t us = uint32_t(end_us - start_us);
   std::lock_guard<std::mutex> lock(g_io_lock);
-  const int w = op == 'w';
+  const int w = op == 'w' || op == 'W';  // W: a coalesced write going out
   g_io_calls[w]++; g_io_bytes[w] += bytes; g_io_us[w] += us;
   if (us >= 4000 && g_io_slow_n < kIoSlow) {
     IoSlow& r = g_io_slow[g_io_slow_n++];
@@ -424,6 +424,10 @@ constexpr size_t kWbufCap = 256u << 10;
 struct WBuf { off_t off = 0; size_t len = 0; uint8_t* data = nullptr; };
 WBuf g_wbuf[kFds];
 std::atomic<uint32_t> g_wbuf_pending{0};  // fds with buffered bytes
+// Why buffered writes went out (hitch.txt "write buffer" line): a read of the file, a write
+// that doesn't continue the buffer, close, truncate, sync, stat.
+enum WhyFlush { kWhyRead, kWhyWrite, kWhyClose, kWhyTrunc, kWhySync, kWhyStat, kWhyCount };
+std::atomic<uint32_t> g_wbuf_why[kWhyCount];
 
 ssize_t raw_pwrite(int fd, const void* buf, size_t n, off_t off) {
   off_t old = lseek(fd, 0, SEEK_CUR);
@@ -433,10 +437,11 @@ ssize_t raw_pwrite(int fd, const void* buf, size_t n, off_t off) {
   return r;
 }
 // Under pio_lock(fd).
-void wbuf_flush(int fd) {
+void wbuf_flush(int fd, WhyFlush why) {
   if (fd < 0 || fd >= kFds) return;
   WBuf& w = g_wbuf[fd];
   if (!w.len) return;
+  g_wbuf_why[why].fetch_add(1, std::memory_order_relaxed);
   const int64_t t0 = now_us();
   raw_pwrite(fd, w.data, w.len, w.off);
   io_note(fd, 'W', w.len, t0, now_us());
@@ -447,7 +452,7 @@ void wbuf_flush_all() {
   if (!g_wbuf_pending.load(std::memory_order_relaxed)) return;
   for (int fd = 0; fd < kFds; fd++) {
     std::lock_guard<std::mutex> lock(g_pio_lock[fd]);
-    wbuf_flush(fd);
+    wbuf_flush(fd, kWhyStat);
   }
 }
 }  // namespace
@@ -551,7 +556,7 @@ extern "C" ssize_t pread(int fd, void* buf, size_t n, off_t off) {
   ssize_t r;
   {
     std::lock_guard<std::mutex> lock(pio_lock(fd));
-    wbuf_flush(fd);
+    wbuf_flush(fd, kWhyRead);
     if (fd >= 0 && fd < kFds && g_fd_cached[fd] && off >= 0 && n < 4 * kBlock && rc_max_blocks()) {
       uint8_t* dst = static_cast<uint8_t*>(buf);
       size_t done = 0;
@@ -589,7 +594,7 @@ extern "C" ssize_t pwrite(int fd, const void* buf, size_t n, off_t off) {
         w.len += n;
         return ssize_t(n);
       }
-      wbuf_flush(fd);
+      wbuf_flush(fd, kWhyWrite);
       if (!w.data) w.data = static_cast<uint8_t*>(malloc(kWbufCap));
       if (w.data) {
         memcpy(w.data, buf, n);
@@ -599,7 +604,7 @@ extern "C" ssize_t pwrite(int fd, const void* buf, size_t n, off_t off) {
         return ssize_t(n);
       }
     }
-    wbuf_flush(fd);
+    wbuf_flush(fd, kWhyWrite);
     r = raw_pwrite(fd, buf, n, off);
   }
   io_note(fd, 'w', n, t0, now_us());
@@ -610,20 +615,22 @@ extern "C" int __real_close(int fd);
 extern "C" int __wrap_close(int fd) {
   {
     std::lock_guard<std::mutex> lock(pio_lock(fd));
-    wbuf_flush(fd);
+    wbuf_flush(fd, kWhyClose);
   }
   return __real_close(fd);
 }
 extern "C" int __real_ftruncate(int fd, off_t len);
+// A length at or past the buffered bytes' end keeps them valid (they land inside the file
+// either way): only a shorter one sends them out first.
 extern "C" int __wrap_ftruncate(int fd, off_t len) {
   std::lock_guard<std::mutex> lock(pio_lock(fd));
-  wbuf_flush(fd);
+  if (fd >= 0 && fd < kFds && len < g_wbuf[fd].off + off_t(g_wbuf[fd].len)) wbuf_flush(fd, kWhyTrunc);
   return __real_ftruncate(fd, len);
 }
 extern "C" int __real_fsync(int fd);
 extern "C" int __wrap_fsync(int fd) {
   std::lock_guard<std::mutex> lock(pio_lock(fd));
-  wbuf_flush(fd);
+  wbuf_flush(fd, kWhySync);
   return __real_fsync(fd);
 }
 extern "C" int __real_stat(const char* path, struct stat* st);
@@ -945,6 +952,9 @@ void hitch_dump(int64_t since_start_ms, int64_t took_ms, uint64_t swap, const ch
               g_rc_lru.size(), (unsigned long long)g_rc_hits, (unsigned long long)g_rc_misses,
               heap_free() >> 20);
       fprintf(f, "heap total %llu MB\n", (unsigned long long)(heapGetTotalSize() >> 20));
+      fprintf(f, "write buffer out by: read %u, write %u, close %u, truncate %u, sync %u, stat %u\n",
+              g_wbuf_why[kWhyRead].load(), g_wbuf_why[kWhyWrite].load(), g_wbuf_why[kWhyClose].load(),
+              g_wbuf_why[kWhyTrunc].load(), g_wbuf_why[kWhySync].load(), g_wbuf_why[kWhyStat].load());
     }
     for (uint32_t i = 0; i < g_io_slow_n; i++) {
       const IoSlow& r = g_io_slow[i];
