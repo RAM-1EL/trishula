@@ -48,7 +48,7 @@ Performance: 720p at 30 fps, meant to hold steady. Occasional drops and short fr
 from the game's own engine and happen on the Xbox 360 and the PS3 too. 720p/30 is the limit
 of this port: image quality and frame rate cannot be raised.
 
-FIRST TIME? Open INSTALL.md (in this zip): a complete step-by-step guide. The short version:
+Full install guide: INSTALL.md (in this zip). The short version:
 
 You need: a Switch 2 running kaiHEN and hbmenu, about 7 GB free on the SD card (12 GB with the DLC), your own
 Asura's Wrath (Xbox 360) disc image or extracted game, and a PC with the PC port,

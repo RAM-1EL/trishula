@@ -47,7 +47,7 @@ It is the sister project of **Vajra**, the PS3 version's port.
 
 ## Installing
 
-**First time? Follow the step-by-step guide: [docs/INSTALL.md](docs/INSTALL.md)** (also in
+**Full guide: [docs/INSTALL.md](docs/INSTALL.md)** (also in
 the release zip as `INSTALL.md`). The short version:
 
 **1. Prepare the game on the PC** (once), in the PC port's launcher:
