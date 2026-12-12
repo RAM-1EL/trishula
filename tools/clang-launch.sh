@@ -6,8 +6,15 @@
 # clang has no -mtp=soft (libounce's __aarch64_read_tp) on AArch64.
 set -e
 G=${DEVKITPRO:-/opt/devkitpro}/devkitA64
-V=16.1.0
-CLANG=${AW360_CLANG:-clang++-20}
+# devkitA64's libstdc++ version (its include/c++/<V>), and clang++ or the newest clang++-N.
+V=$(ls "$G/aarch64-none-elf/include/c++" | sort -V | tail -1)
+if [ -z "${AW360_CLANG:-}" ]; then
+  if command -v clang++ > /dev/null; then AW360_CLANG=clang++
+  else AW360_CLANG=$(compgen -c clang++- | awk 'index($0, "clang++-") == 1 && substr($0, 9) ~ /^[0-9]+$/' |
+                     sort -t- -k2 -n | tail -1)
+  fi
+fi
+CLANG=$AW360_CLANG
 shift  # the GCC compiler path
 args=()
 for a in "$@"; do

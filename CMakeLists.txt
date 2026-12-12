@@ -35,6 +35,10 @@ set(AW360_GEN "nonvol")
 
 option(AW360_DIAG "Kernel-call breadcrumbs, dumped to sdmc:/aw360/crumbs.txt every 100 ms" OFF)
 
+# Source paths in the binary (assert and log messages) relative, not the builder's home.
+set(AW360_PREFIX_MAP "-ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}=trishula"
+    "-ffile-prefix-map=${AW}=asuras-wrath-recomp")
+add_compile_options(${AW360_PREFIX_MAP})
 add_compile_options(-mcpu=cortex-a78c+crypto -O3 -ffunction-sections -fdata-sections
                     -fno-strict-aliasing -D_GNU_SOURCE -DSPDLOG_NO_TZ_OFFSET -DSPDLOG_FMT_EXTERNAL
                     -DFMT_HEADER_ONLY -DSPDLOG_HEADER_ONLY -DREXGLUE_BUILD_CONFIG="Release"
@@ -117,7 +121,7 @@ if(AW360_AUDIO)
     # Not the project-wide options and include paths (the rex shim is C++ and is force-included
     # even into FFmpeg's .S files): FFmpeg gets only the CPU flags and its own headers.
     set_property(TARGET ${lib} PROPERTY COMPILE_OPTIONS -mcpu=cortex-a78c+crypto -O3
-        -ffunction-sections -fdata-sections -fno-strict-aliasing)
+        -ffunction-sections -fdata-sections -fno-strict-aliasing ${AW360_PREFIX_MAP})
     set_property(TARGET ${lib} PROPERTY INCLUDE_DIRECTORIES "")
     # ffmpeg/config.h (the Switch's) before FFmpeg's own, which has no Switch case.
     target_include_directories(${lib} BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg")
