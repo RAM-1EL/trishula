@@ -32,7 +32,7 @@ cat > "$STAGE/aw360/env.txt.example" <<'EOF'
 #AW360_READ_CACHE_MB=192
 EOF
 cp "$ROOT/LICENSE" "$STAGE/LICENSE.txt"
-cp "$ROOT/docs/THIRD-PARTY-NOTICES.md" "$STAGE/"
+cp "$ROOT/docs/THIRD-PARTY-NOTICES.md" "$ROOT/docs/RELEASE-NOTES.md" "$STAGE/"
 cat > "$STAGE/README.txt" <<EOF
 Trishula $VERSION - Asura's Wrath (Xbox 360) on the Nintendo Switch 2 (kaiHEN)
 

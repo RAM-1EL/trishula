@@ -12,14 +12,23 @@ It is the sister project of **Vajra**, the PS3 version's port.
 
 **No game content is included.** You need your own copy of Asura's Wrath for the Xbox 360.
 
-## Status (0.9)
+## Status (1.0)
 
-- Plays through in handheld mode at **30 fps, 720p**.
-- Sound and music, saves (one fast write), the five add-ons (DLC) when installed.
+- Runs in handheld mode at **30 fps, 720p**, with sound, music and saves.
 - Short freezes (60-150 ms) when the game prepares a new ship, effect or line of text: they
   are the game's own loading and happen on a real Xbox 360 too.
 - 1080p (`AW360_WINDOW=1080`) works but is much slower; 60 fps (`AW360_FPS=60`) is possible
   where the game is light.
+
+### Known issues
+
+- Tested on console through the early episodes, not yet to the end: later episodes may
+  hold surprises. Reports are welcome, with `sdmc:/aw360/aw360.log` and `boot.txt`.
+- The DLC install and their shaders load, but the add-on episodes have not been played on
+  the Switch yet.
+- kaiHEN's hbmenu shows the file name and "Unknown author" for every homebrew (it does not
+  read the name and author from the NRO): Trishula shows as `Trishula.nro`.
+- A crash shows only kaiHEN's generic error screen.
 
 ## What you need
 
