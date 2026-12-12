@@ -46,14 +46,24 @@ Performance: 720p at 30 fps, meant to hold steady. Occasional drops and short fr
 from the game's own engine and happen on the Xbox 360 and the PS3 too. 720p/30 is the limit
 of this port: image quality and frame rate cannot be raised.
 
-1. Copy everything in this zip to the root of your SD card.
-2. Put your extracted game in sdmc:/aw360/game/ (default.xex, BCGame/, ...).
-3. Put your shader cache (mantra_shaders.mshc, built with the PC port from your game)
-   in sdmc:/aw360/cache/.
-4. Optional, your DLC: install them with the PC port's launcher (Game data > DLC), rebuild
-   the shader cache, and copy the 0000000000000000 folder of its Files folder to
-   sdmc:/aw360/user/.
-5. Start "Trishula" from hbmenu. Quit: hold ZL + ZR + Minus.
+You need: a Switch 2 running kaiHEN and hbmenu, about 7 GB free on the SD card (12 GB with the DLC), your own
+Asura's Wrath (Xbox 360) disc image or extracted game, and a PC with the PC port,
+asuras-wrath-recomp (github.com/PauloUbirajara/asuras-wrath-recomp).
+
+1. On the PC, in the PC port's launcher:
+   - drop your .iso on its window and click Extract (skip if already extracted);
+   - optional: install your DLC in Game data > DLC;
+   - build the shader cache in Game data > Shaders (after the DLC, if any).
+   Its files are in its Files folder: Documents\asura_wrath_recomp\ on Windows,
+   ~/.local/share/asura_wrath_recomp/ on Linux.
+
+2. Unzip this zip to the root of the SD card, then copy:
+   - the extracted game (default.xex, BCGame/, ...)      -> sdmc:/aw360/game/
+   - cache/mantra_shaders.mshc from the Files folder     -> sdmc:/aw360/cache/
+   - optional, DLC: the 0000000000000000 folder from
+     the Files folder                                    -> sdmc:/aw360/user/
+
+3. Start "Trishula" from hbmenu. Quit: hold ZL + ZR + Minus.
 
 Saves: sdmc:/aw360/user/. Options: sdmc:/aw360/env.txt (see env.txt.example).
 Trishula writes only under sdmc:/aw360/, never to the console's storage.

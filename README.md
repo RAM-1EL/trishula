@@ -34,38 +34,54 @@ It is the sister project of **Vajra**, the PS3 version's port.
   hold surprises. Reports are welcome, with `sdmc:/aw360/aw360.log` and `boot.txt`.
 - The DLC install and their shaders load, but the add-on episodes have not been played on
   the Switch yet.
-- kaiHEN's hbmenu shows the file name and "Unknown author" for every homebrew (it does not
-  read the name and author from the NRO): Trishula shows as `Trishula.nro`.
-- A crash shows only kaiHEN's generic error screen.
 
 ## What you need
 
 - A Switch 2 running kaiHEN, and hbmenu.
-- Your own **Asura's Wrath (Xbox 360)**, extracted from your disc image (the folder with
-  `default.xex`, `BCGame/`...). The PC port's launcher can extract an `.iso`.
-- The **shader cache** (`mantra_shaders.mshc`) built from your game by the PC port
-  (asuras-wrath-recomp's launcher: *Game data > Shaders*). It is made from the game's files,
-  so it is not distributed either.
-- Optional: your **DLC**, installed with the PC port's launcher (*Game data > DLC*). Build the
-  shader cache again afterwards: each add-on brings its own shaders.
+- A microSD card with about 7 GB free (12 GB with the DLC).
+- Your own **Asura's Wrath (Xbox 360)**: your disc image (`.iso`), or the game already
+  extracted (the folder with `default.xex` and `BCGame/`).
+- A PC (Windows or Linux) with the PC port,
+  [asuras-wrath-recomp](https://github.com/PauloUbirajara/asuras-wrath-recomp): its
+  launcher extracts the game and builds the shader cache Trishula needs.
 
 ## Installing
 
-Copy to the SD card:
+**1. Prepare the game on the PC** (once), in the PC port's launcher:
+
+- Drop your `.iso` on its window and click *Extract*, into a folder you choose. Skip this
+  if your game is already extracted.
+- Optional, your DLC: install them in *Game data > DLC*.
+- Build the shader cache in *Game data > Shaders*, **after** the DLC if you have them (each
+  add-on brings its own shaders). It is made from your game's files, so it is not
+  distributed with Trishula.
+
+The launcher keeps its files in its *Files folder* (shown in its settings):
+`Documents\asura_wrath_recomp\` on Windows, `~/.local/share/asura_wrath_recomp/` on Linux.
+
+**2. Copy to the SD card:** unzip `Trishula-1.0.0.zip` to the root of the card, then add
+your files:
+
+| Copy this from the PC | To the SD card |
+|---|---|
+| the extracted game's content (`default.xex`, `BCGame/`, ...) | `sdmc:/aw360/game/` |
+| `cache/mantra_shaders.mshc` from the Files folder | `sdmc:/aw360/cache/` |
+| optional, with DLC: the `0000000000000000` folder from the Files folder | `sdmc:/aw360/user/` |
+
+The result:
 
 ```
-sdmc:/switch/Trishula.nro                 Trishula (anywhere hbmenu lists it)
-sdmc:/aw360/game/                         your extracted game: default.xex, BCGame/, ...
-sdmc:/aw360/cache/mantra_shaders.mshc     your shader cache
-sdmc:/aw360/user/0000000000000000/        optional: your DLC, copied from the PC port's
-                                          Files folder (with its Headers/ folder)
-sdmc:/aw360/env.txt                       optional: options (docs/options.md)
+sdmc:/switch/Trishula.nro
+sdmc:/aw360/game/default.xex                (and the rest of the game)
+sdmc:/aw360/cache/mantra_shaders.mshc
+sdmc:/aw360/user/0000000000000000/          optional: DLC (and saves from the PC)
 ```
+
+**3. Play:** start *Trishula* from hbmenu. Quit: hold **ZL + ZR + Minus**.
 
 Saves go to `sdmc:/aw360/user/` (the same layout as the PC port and Xenia, so they can be
-copied across). Trishula writes only under `sdmc:/aw360/`, never to the console's storage.
-
-Start it from hbmenu. Quit: hold **ZL + ZR + Minus**.
+copied across both ways). Trishula writes only under `sdmc:/aw360/`, never to the console's
+storage.
 
 ## Options
 

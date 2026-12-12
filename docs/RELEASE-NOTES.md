@@ -28,9 +28,8 @@ to the console's NAND or system storage is linked, and no `cntvct_el0` read.
 
 ## Known issues
 
-See the README: tested through the early episodes, the add-on episodes not yet played on
-the Switch, kaiHEN's hbmenu shows "Unknown author", crashes show only the generic error
-screen.
+Tested through the early episodes, not yet to the end; the add-on episodes not yet played
+on the Switch.
 
 ## Install
 
