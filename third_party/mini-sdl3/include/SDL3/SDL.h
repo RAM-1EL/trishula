@@ -1,5 +1,5 @@
-/* mini-SDL3 for Switch 2 (kaiHEN): the part of the SDL3 API that ps3recomp and Vajra
- * call, implemented on libounce (switch/sdl3/src/sdl3_switch.c). Not SDL: names and
+/* mini-SDL3 for Switch 2 (kaiHEN): the part of the SDL3 API that recompiled games
+ * call, for libounce (Trishula only needs these declarations to build). Not SDL: names and
  * signatures follow SDL3 so the upstream sources build unchanged; behaviour is what a
  * single full-screen Switch program needs:
  *   - audio: streams mixed in software into one audren voice (48 kHz stereo);

@@ -1,6 +1,6 @@
 // Audio output on the Switch 2: the game's frames (256 samples, 6 channels, planar
-// big-endian floats, 48 kHz) folded to stereo s16 and played through one audren voice, as
-// Vajra does (vajra/switch/sdl3/src/sdl3_switch.c). A mixer thread keeps kBufs wave
+// big-endian floats, 48 kHz) folded to stereo s16 and played through one audren voice.
+// A mixer thread keeps kBufs wave
 // buffers of one frame each queued; each frame it takes back hands one slot back to the
 // game (the semaphore), so the game is paced by the DSP like on the console. When the
 // game has no frame ready, silence is queued and no slot is released.

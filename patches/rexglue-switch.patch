@@ -1612,7 +1612,7 @@ index c03c5ab..5601eec 100644
    if (vulkan_instance->extensions_.ext_KHR_win32_surface) {
  #include <rex/ui/vulkan/functions/instance_khr_win32_surface.inc>
 diff --git a/src/ui/vulkan/vulkan_presenter.cpp b/src/ui/vulkan/vulkan_presenter.cpp
-index 9dbf9ae..2bc899a 100644
+index 9dbf9ae..b24866c 100644
 --- a/src/ui/vulkan/vulkan_presenter.cpp
 +++ b/src/ui/vulkan/vulkan_presenter.cpp
 @@ -33,6 +33,12 @@
@@ -1664,7 +1664,7 @@ index 9dbf9ae..2bc899a 100644
 -  // Android uses R8G8B8A8.
 +#if REX_PLATFORM_ANDROID || REX_PLATFORM_SWITCH
 +  // Android uses R8G8B8A8. So does the Switch's NWindow: OunceVK lists B8G8R8A8 but refuses
-+  // a swapchain in it (VK_ERROR_INITIALIZATION_FAILED); Vajra's swapchain is R8G8B8A8.
++  // a swapchain in it (VK_ERROR_INITIALIZATION_FAILED); R8G8B8A8 works.
    static const VkFormat kFormat8888Primary = VK_FORMAT_R8G8B8A8_UNORM;
    static const VkFormat kFormat8888Secondary = VK_FORMAT_B8G8R8A8_UNORM;
  #else
@@ -1673,7 +1673,7 @@ index 9dbf9ae..2bc899a 100644
      swapchain_create_info.pQueueFamilyIndices = nullptr;
    }
 +#if REX_PLATFORM_SWITCH
-+  // OunceVK: the surface's own transform, as Vajra's swapchain does.
++  // OunceVK: the surface's own transform.
 +  swapchain_create_info.preTransform = surface_capabilities.currentTransform;
 +#else
    swapchain_create_info.preTransform =
@@ -1694,7 +1694,7 @@ index 9dbf9ae..2bc899a 100644
 +      dfn.vkCreateSwapchainKHR(device, &swapchain_create_info, nullptr, &swapchain);
 +#if REX_PLATFORM_SWITCH
 +  // OunceVK refused the first try on console (VK_ERROR_INITIALIZATION_FAILED with mailbox):
-+  // fall back to what Vajra's swapchain uses, FIFO and transfer-dst usage, logging each try.
++  // fall back to what OunceVK is known to accept, FIFO and transfer-dst usage, logging each try.
 +  for (int attempt = 1; swapchain_result != VK_SUCCESS && attempt <= 3; ++attempt) {
 +    REXLOG_WARN("VulkanPresenter: swapchain try {} failed (VkResult {}, present mode {}, usage 0x{:X})",
 +                attempt, int(swapchain_result), int(swapchain_create_info.presentMode),

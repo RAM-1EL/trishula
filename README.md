@@ -8,8 +8,6 @@
 recompilation of the Xbox 360 game built with ReXGlue, to the Switch 2: its mantra Vulkan
 renderer runs on OunceVK, its XMA audio on audren, its files on the SD card.
 
-It is the sister project of **Vajra**, the PS3 version's port.
-
 **No game content is included.** You need your own copy of Asura's Wrath for the Xbox 360.
 
 > **Experimental software. Use it at your own risk.** Running homebrew on the Switch 2
@@ -114,7 +112,7 @@ src/                 the Switch side: window, audio (audren), pads, files, frame
 patches/             changes to ReXGlue (Switch platform) and to the recomp (mantra renderer)
                      plus the codegen manifest (asurawrath_manifest_nonvol.toml)
 include/, ffmpeg/    shims for the Switch toolchain, FFmpeg's config for its XMA decoder
-third_party/         mini-SDL3 headers (from Vajra)
+third_party/         mini-SDL3 headers (the SDL3 API subset the recomp's code calls)
 tools/               nand-guard, patch export, the icon's script
 assets/              the icon
 docs/                options and diagnostics

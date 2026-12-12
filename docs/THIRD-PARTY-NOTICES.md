@@ -1089,14 +1089,14 @@ That's all there is to it!
 
 ```
 
-## mini-SDL3 headers (Vajra)
+## mini-SDL3 headers
 
 third_party/mini-sdl3.
 
 ```
 MIT License
 
-Copyright (c) 2026 Vajra Contributors
+Copyright (c) 2026 RAMIEL
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

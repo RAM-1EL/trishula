@@ -147,7 +147,7 @@ uint64_t thread_ticks(Handle h) {
 // The app gets cores 0..5. The game's two heavy threads limit the frame rate: the main thread
 // and its busiest worker each get a core of their own (0 and 1) and priority 45 (libounce
 // starts threads at 59, lower is more urgent); everything else shares cores 2..5. ReXGlue's
-// own affinity code does nothing here (pthread affinity is missing on kaiHEN). As in Vajra.
+// own affinity code does nothing here (pthread affinity is missing on kaiHEN).
 constexpr u32 kCoresShared = 0x3C;
 ThreadRec* g_own_core1 = nullptr;  // the worker on core 1, under g_lock
 
@@ -508,8 +508,7 @@ bool wbuf_open(int fd) {
 }
 }  // namespace
 
-// Read cache for the game's read-only files (sdmc:/aw360/game/), as in the PS3 port
-// (vajra ps3_vfs.c): fights stream TEXTURES.TFC / CHARTEXTURES.TFC in scattered 32-128 KB
+// Read cache for the game's read-only files (sdmc:/aw360/game/): fights stream TEXTURES.TFC / CHARTEXTURES.TFC in scattered 32-128 KB
 // reads, rereading the same places, and each read is a 2-7 ms SD round trip on the thread
 // that needs it. Reads go by 1 MB aligned blocks, kept (least recently used out) up to
 // AW360_READ_CACHE_MB (env.txt, default 192; 0 = off). The files never change while the
@@ -849,7 +848,7 @@ extern "C" void aw360_crumbs_dump() {
 
 extern "C" void aw360_prof_start();
 
-// ---- sampling profiler (as Vajra's PPU_PROF) ---------------------------------------------
+// ---- sampling profiler ------------------------------------------------------------------
 // 500 times a second, pauses the main thread, the worker on core 1 and the GPU thread for an
 // instant (svcSetThreadActivity, own process), reads their PC and LR (svcGetThreadContext3)
 // and counts them. Every 10 s the window goes to sdmc:/aw360/prof.txt: raw addresses plus
