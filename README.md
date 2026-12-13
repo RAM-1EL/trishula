@@ -17,7 +17,7 @@ renderer runs on OunceVK, its XMA audio on audren, its files on the SD card.
 
 ## Status (1.0)
 
-- **30 fps**, at **720p** in handheld mode and **1080p** when started on the dock (switched
+- **30 fps**, at **720p** in handheld mode and **900p** (shown at 1080p) when started on the dock (switched
   at launch), with sound, music and saves. The frame rate is meant to hold steady at 30.
   L3 + R3 shows a frame counter.
 - Occasional drops and short freezes (60-150 ms) when the game streams in a new area,

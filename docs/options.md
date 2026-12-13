@@ -2,7 +2,7 @@
 
 Trishula reads `sdmc:/aw360/env.txt` at start: one `NAME=value` per line, `#` for comments.
 Every option is optional; without the file the game runs as tested: 30 fps, 720p in handheld
-mode and 1080p when started on the dock. Spaces, a Notepad BOM and an `env.txt.txt` name are
+mode and 900p (shown at 1080p) when started on the dock. Spaces, a Notepad BOM and an `env.txt.txt` name are
 fine; `boot.txt` lists each setting read.
 
 ```
@@ -15,9 +15,9 @@ AW360_FPS=60
 | Option | Values | What it does |
 |---|---|---|
 | `AW360_FPS` | `30` (default), `60`, `0` | The frame-rate limit. `30` is the game's own; `60` or `0` (none) also speed up the steps the game wrote for 30 fps (QTE gauges, charges), as the PC port does. The game rarely holds 60 on the Switch 2. |
-| `MANTRA_RENDER_SCALE` | `720` (default), `1080`, or a factor (`1.5`) | The 3D rendering resolution, as a height (any value of 100 or more is divided by 720) or a factor. Higher is sharper and slower. |
+| `MANTRA_RENDER_SCALE` | `720` (default), `900`, `1080`, or a factor (`1.5`) | The 3D rendering resolution, as a height (any value of 100 or more is divided by 720) or a factor. Higher is sharper and slower. |
 | `AW360_WINDOW` | `720` (default), `1080` | The output size. `1080` with `MANTRA_RENDER_SCALE=1080` renders in full HD. |
-| `AW360_DOCK_1080` | `1` (default), `0` | Started on the dock, Trishula renders and shows at 1080p (the console runs faster there; 30 fps holds); handheld stays at 720p. Read at start: moving to or from the dock takes a restart. `0` keeps 720p on the dock. `MANTRA_RENDER_SCALE` or `AW360_WINDOW` in env.txt win over it. |
+| `AW360_DOCK_1080` | `1` (default), `0` | Started on the dock, Trishula renders at 900p and shows at 1080p (the GPU runs faster there; a full 1080p render drops to about 15 fps in the heaviest scenes, 900p holds 30); handheld stays at 720p. Read at start: moving to or from the dock takes a restart. `0` keeps 720p on the dock; for a full 1080p render set `MANTRA_RENDER_SCALE=1080` and `AW360_WINDOW=1080`. `MANTRA_RENDER_SCALE` or `AW360_WINDOW` in env.txt win over it. |
 
 In game, **L3 + R3** (both sticks pressed) shows a counter in the top-left corner, such as
 `29.8/60 1080P`: frames per second, the frame-rate limit in force (`--` for none) and the

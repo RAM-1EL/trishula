@@ -259,7 +259,8 @@ int run(int argc, char** argv) {
     }
     fclose(f);
   }
-  // Docked at launch: render and show at 1080p (the console runs faster there); handheld
+  // Docked at launch: render at 900p, shown at 1080p (the GPU runs faster there, but not
+  // 2.25x: full 1080p drops to 15 fps in heavy scenes, 900p holds 30); handheld
   // keeps 720p. Only when env.txt sets neither, and not with AW360_DOCK_1080=0. Read once:
   // moving to or from the dock takes a restart. appletGetOperationMode only reads the
   // mode libounce got from the applet service at start (handheld if it got none).
@@ -269,9 +270,9 @@ int run(int argc, char** argv) {
     aw360_boot_mark(docked ? "mode: docked" : "mode: handheld");
     if (docked && !(dock && strcmp(dock, "0") == 0) && !getenv("MANTRA_RENDER_SCALE") &&
         !getenv("AW360_WINDOW")) {
-      setenv("MANTRA_RENDER_SCALE", "1080", 1);
+      setenv("MANTRA_RENDER_SCALE", "900", 1);
       setenv("AW360_WINDOW", "1080", 1);
-      aw360_boot_mark("docked: 1080p");
+      aw360_boot_mark("docked: 900p render, 1080p output");
     }
   }
 #ifdef AW360_RENDER

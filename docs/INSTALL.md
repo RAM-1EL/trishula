@@ -75,7 +75,7 @@ A card reader is recommended: the game is thousands of files, slow to copy over 
 ## 3. Run
 
 Start **Trishula.nro** from hbmenu (under kaiHEN, hbmenu lists homebrew by file name).
-Started on the dock, it runs at 1080p; in handheld mode, at 720p (the mode is picked at
+Started on the dock, it renders at 900p, shown at 1080p; in handheld mode, at 720p (the mode is picked at
 launch: restart after docking or undocking). **L3 + R3** shows a frame counter.
 The first launch takes longer while the shader cache loads. Quit: hold **ZL + ZR + Minus**.
 
