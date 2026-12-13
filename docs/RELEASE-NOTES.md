@@ -4,6 +4,12 @@ Faster on the dock, sharper on the TV.
 
 ## Changes
 
+> **Resolution: chosen once, at launch.** Started in handheld mode, the game renders at
+> 720p; started on the dock, at 900p. It does **not** follow docking or undocking while you
+> play: started on the dock and then undocked, it keeps rendering at 900p in handheld mode
+> and slows down a lot. **Quit and restart the game after docking or undocking.** The frame
+> counter (L3 + R3) shows the resolution in use (`720P` or `900P`).
+
 - **Dock: 900p, shown at 1080p.** Started on the dock, Trishula renders at 900p and
   outputs 1080p; in handheld mode it stays at 720p. The mode is read at launch: restart
   after docking or undocking. A full 1080p render (`MANTRA_RENDER_SCALE=1080` and

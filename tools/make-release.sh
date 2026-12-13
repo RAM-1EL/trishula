@@ -26,7 +26,8 @@ cat > "$STAGE/aw360/env.txt.example" <<'EOF'
 # Trishula options: rename this file env.txt to use it. One NAME=value per line.
 # Frame-rate limit: 30 (the game's own, default), 60, or 0 (none).
 #AW360_FPS=60
-# Started on the dock: 900p shown at 1080p; handheld: 720p. AW360_DOCK_1080=0 keeps 720p on the dock.
+# Started on the dock: 900p shown at 1080p; handheld: 720p. Picked at launch only:
+# restart the game after docking or undocking (900p in handheld mode is slow). AW360_DOCK_1080=0 keeps 720p on the dock.
 #AW360_DOCK_1080=0
 # 3D rendering height, forced: 720, 900 or 1080 (with AW360_WINDOW=1080; 1080 drops frames in heavy scenes).
 #MANTRA_RENDER_SCALE=1080
@@ -49,6 +50,12 @@ the SD card, never to the console's storage, but it comes with no warranty of an
 Performance: 30 fps, meant to hold steady; 720p in handheld mode, 900p (shown at 1080p) when started on the
 dock. Occasional drops and short freezes come from the game's own engine and happen on the
 Xbox 360 and the PS3 too. 30 fps is the limit of this port. L3 + R3 shows a frame counter.
+
+IMPORTANT, RESOLUTION: it is chosen once, when the game starts, from where the console is.
+Started in handheld mode: 720p. Started on the dock: 900p. It does NOT change if you dock or
+undock while playing: started on the dock and then taken off it, the game keeps rendering at
+900p in handheld mode and slows down a lot. Quit and restart the game after docking or
+undocking. The frame counter (L3 + R3) shows the resolution in use (720P or 900P).
 
 Full install guide: INSTALL.md (in this zip). The short version:
 

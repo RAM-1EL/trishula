@@ -5,6 +5,12 @@ Every option is optional; without the file the game runs as tested: 30 fps, 720p
 mode and 900p (shown at 1080p) when started on the dock. Spaces, a Notepad BOM and an `env.txt.txt` name are
 fine; `boot.txt` lists each setting read.
 
+> **Resolution: chosen once, at launch.** Started in handheld mode, the game renders at
+> 720p; started on the dock, at 900p. It does **not** follow docking or undocking while you
+> play: started on the dock and then undocked, it keeps rendering at 900p in handheld mode
+> and slows down a lot. **Quit and restart the game after docking or undocking.** The frame
+> counter (L3 + R3) shows the resolution in use (`720P` or `900P`).
+
 ```
 # sdmc:/aw360/env.txt
 AW360_FPS=60

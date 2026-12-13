@@ -77,6 +77,13 @@ A card reader is recommended: the game is thousands of files, slow to copy over 
 Start **Trishula.nro** from hbmenu (under kaiHEN, hbmenu lists homebrew by file name).
 Started on the dock, it renders at 900p, shown at 1080p; in handheld mode, at 720p (the mode is picked at
 launch: restart after docking or undocking). **L3 + R3** shows a frame counter.
+
+> **Resolution: chosen once, at launch.** Started in handheld mode, the game renders at
+> 720p; started on the dock, at 900p. It does **not** follow docking or undocking while you
+> play: started on the dock and then undocked, it keeps rendering at 900p in handheld mode
+> and slows down a lot. **Quit and restart the game after docking or undocking.** The frame
+> counter (L3 + R3) shows the resolution in use (`720P` or `900P`).
+
 The first launch takes longer while the shader cache loads. Quit: hold **ZL + ZR + Minus**.
 
 Saves are written to `sdmc:/aw360/user/`, in the same layout as the PC port and Xenia: the

@@ -26,6 +26,12 @@ renderer runs on OunceVK, its XMA audio on audren, its files on the SD card.
 - 30 fps is the limit of this port: 60 fps (docs/options.md) is out of reach on the Switch
   2, and 1080p in handheld mode costs frames.
 
+> **Resolution: chosen once, at launch.** Started in handheld mode, the game renders at
+> 720p; started on the dock, at 900p. It does **not** follow docking or undocking while you
+> play: started on the dock and then undocked, it keeps rendering at 900p in handheld mode
+> and slows down a lot. **Quit and restart the game after docking or undocking.** The frame
+> counter (L3 + R3) shows the resolution in use (`720P` or `900P`).
+
 ### Known issues
 
 - Tested on console through the early episodes, not yet to the end: later episodes may
