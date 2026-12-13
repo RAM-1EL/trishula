@@ -52,5 +52,14 @@ written in `sdmc:/aw360/`.
 | `hitch-only.txt` | `hitch.txt`: for each frame over 60 ms, where the main thread was (samples, call chains), time per thread, slow file accesses, the read cache's hits. |
 | `diag.txt` | Everything: thread profile every 5 s (`prof.txt`, `cpu.txt`) and `hitch.txt`. Costs some speed. |
 
+`tools/hitch-stats.py hitch.txt` (in the source repository) sums a `hitch.txt` up: the
+share of frames per frame time, the worst 1% and 0.1%, and the longest freezes.
+
+### Texture checks
+
+| Setting | Values | What it does |
+|---|---|---|
+| `MANTRA_TEXTURE_HASH_EVERY` | `8` (default), `1` to `64` | Without page-write faults on kaiHEN, textures are checked by hashing their data. One left unchanged for a while is checked in full every 8th submission (and by a quick 4 KB sample in between); one the game rewrote twice is checked every time. `1` checks every texture in full every time: slower on the dock, for testing a texture that shows stale data. |
+
 A crash shows only kaiHEN's generic error screen: these files are the way to see what
 happened.

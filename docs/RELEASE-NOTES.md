@@ -1,3 +1,33 @@
+# Trishula 1.1.0
+
+Faster on the dock, sharper on the TV.
+
+## Changes
+
+- **Dock: 900p, shown at 1080p.** Started on the dock, Trishula renders at 900p and
+  outputs 1080p; in handheld mode it stays at 720p. The mode is read at launch: restart
+  after docking or undocking. A full 1080p render (`MANTRA_RENDER_SCALE=1080` and
+  `AW360_WINDOW=1080`) drops to about 15 fps in the heaviest scenes; 900p holds 30.
+  `AW360_DOCK_1080=0` keeps 720p on the dock.
+- **Steady 30 fps on the dock where it dropped to about 25** (the title sequence with the
+  fleet, among others): textures that don't change are no longer hashed in full every
+  frame. The render thread spent about 40% of its time there, and the dock's CPU is
+  slower than in handheld mode. Textures the game rewrites are still checked every time
+  (no stale or flickering textures).
+- **Movies decoded natively** (FFmpeg's Bink decoder, as on the PC port): about 40% less
+  CPU time than the game's recompiled decoder. `ASURA_BINK=0` goes back to it.
+- **Frame counter (L3 + R3)** now shows the frame-rate limit, the render resolution and
+  the CPU and GPU clocks, e.g. `30.0/30 900P C998 G1007` (the clocks are only read).
+- **env.txt is forgiving:** a Notepad BOM, spaces, indented comments and an `env.txt.txt`
+  name all work, and `boot.txt` lists the settings it read.
+
+Measured in handheld mode over 8.5 minutes of play: 98.9% of frames at 30 fps, no freeze
+over 160 ms after the start-up loading.
+
+## Upgrading from 1.0.0
+
+Replace `sdmc:/switch/Trishula.nro`. Nothing else changes on the SD card.
+
 # Trishula 1.0.0
 
 First release: Asura's Wrath (Xbox 360) on the Nintendo Switch 2, as a kaiHEN homebrew,
