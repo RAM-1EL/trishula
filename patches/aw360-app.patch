@@ -435,7 +435,7 @@ index e569447..895f027 100644
      struct stat st {};
      if (fstat(fd, &st) == 0 && st.st_size > 0) {
 diff --git a/src/mantra_renderer/texture_cache.cpp b/src/mantra_renderer/texture_cache.cpp
-index 8a605dd..ef5083d 100644
+index 8a605dd..6acfc13 100644
 --- a/src/mantra_renderer/texture_cache.cpp
 +++ b/src/mantra_renderer/texture_cache.cpp
 @@ -663,6 +663,28 @@ uint64_t TextureCache::GuestDataHash(const Texture& texture) const {
@@ -467,7 +467,7 @@ index 8a605dd..ef5083d 100644
  // --- Lookup -----------------------------------------------------------------
  
  TextureCache::Binding TextureCache::Get(const xenos::xe_gpu_texture_fetch_t& fetch, Host& host) {
-@@ -772,17 +794,47 @@ TextureCache::Binding TextureCache::Get(const xenos::xe_gpu_texture_fetch_t& fet
+@@ -772,17 +794,51 @@ TextureCache::Binding TextureCache::Get(const xenos::xe_gpu_texture_fetch_t& fet
    }
    const bool from_memory = !from_resolve && texture.initialized &&
                             texture.resolved_image == VK_NULL_HANDLE;
@@ -482,15 +482,16 @@ index 8a605dd..ef5083d 100644
 +    // No page watch here, so every bound texture would be hashed whole every submission
 +    // (most of the command thread's time in busy scenes). One left unchanged for
 +    // kSwitchSettle hashes is checked every kSwitchEvery-th submission instead, staggered by
-+    // address; one that changed goes back to every submission. MANTRA_TEXTURE_HASH_EVERY=1:
-+    // every submission.
++    // address; one that changed goes back to every submission, and one the game rewrote
++    // twice (it will again, maybe in a corner the samples miss: flicker) is never skipped.
++    // MANTRA_TEXTURE_HASH_EVERY=1: every submission.
 +    static const uint64_t every = [] {
 +      const char* v = std::getenv("MANTRA_TEXTURE_HASH_EVERY");
 +      const long n = v && *v ? std::strtol(v, nullptr, 10) : 8;
 +      return uint64_t(std::clamp(n, 1L, 64L));
 +    }();
 +    if (texture.hashed_submission != submission && every > 1 &&
-+        texture.unchanged_hashes >= kSwitchSettle &&
++        texture.unchanged_hashes >= kSwitchSettle && texture.rewrites < 2 &&
 +        (submission + (texture.base_start >> 12)) % every != 0 &&
 +        SampleHash(texture) == texture.sample_hash) {
 +      texture.hashed_submission = submission;  // skipped this submission
@@ -504,6 +505,9 @@ index 8a605dd..ef5083d 100644
          stale = true;
          texture.unchanged_hashes = 0;
 -      } else if (++texture.unchanged_hashes >= kVolatileSettle) {
++#ifdef __SWITCH__
++        if (texture.rewrites < 255) ++texture.rewrites;
++#endif
 +      }
 +#ifdef __SWITCH__
 +      else if (texture.unchanged_hashes < 0xFFFFFFFFu) {
@@ -516,7 +520,7 @@ index 8a605dd..ef5083d 100644
          // Settled: watch it again, then confirm nothing changed meanwhile.
          texture.volatile_data = false;
          texture.quick_reloads = 0;
-@@ -791,6 +843,7 @@ TextureCache::Binding TextureCache::Get(const xenos::xe_gpu_texture_fetch_t& fet
+@@ -791,6 +847,7 @@ TextureCache::Binding TextureCache::Get(const xenos::xe_gpu_texture_fetch_t& fet
          texture.base_checked = texture.mip_checked = texture.epoch;
          stale = GuestDataHash(texture) != texture.content_hash;
        }
@@ -524,7 +528,7 @@ index 8a605dd..ef5083d 100644
      }
    } else if (from_memory && !stale) {
      cpu_written = !watcher_->RangeUnchanged(texture.base_start, texture.base_length,
-@@ -1301,10 +1354,12 @@ bool TextureCache::ResolvedValid(uint32_t address) {
+@@ -1301,10 +1358,12 @@ bool TextureCache::ResolvedValid(uint32_t address) {
      return false;
    }
    ResolveRecord& record = it->second;
@@ -538,7 +542,7 @@ index 8a605dd..ef5083d 100644
  }
  
 diff --git a/src/mantra_renderer/texture_cache.h b/src/mantra_renderer/texture_cache.h
-index acdedef..4e1b56b 100644
+index acdedef..d141972 100644
 --- a/src/mantra_renderer/texture_cache.h
 +++ b/src/mantra_renderer/texture_cache.h
 @@ -86,6 +86,7 @@ class TextureCache {
@@ -549,15 +553,16 @@ index acdedef..4e1b56b 100644
      uint64_t evictions = 0;       // textures freed by Trim (over budget)
      uint64_t evicted_bytes = 0;
      // Time spent in loads from guest memory (whole load, and its steps).
-@@ -164,6 +165,7 @@ class TextureCache {
+@@ -164,6 +165,8 @@ class TextureCache {
      bool volatile_data = false;
      uint8_t quick_reloads = 0;
      uint32_t unchanged_hashes = 0;
 +    uint64_t sample_hash = 0;  // Switch: SampleHash at the last full hash
++    uint8_t rewrites = 0;      // Switch: times a hash found new data (2+: never skipped)
      uint64_t last_reload_submission = 0;
      uint64_t hashed_submission = ~uint64_t(0);
      // When copied from a resolved surface: which one, and its write count.
-@@ -185,9 +187,11 @@ class TextureCache {
+@@ -185,9 +188,11 @@ class TextureCache {
    static constexpr uint8_t kVolatileReloads = 4;   // quick reloads before hashing
    static constexpr uint64_t kVolatileGap = 8;       // submissions
    static constexpr uint32_t kVolatileSettle = 240;  // unchanged hashes before watching again
