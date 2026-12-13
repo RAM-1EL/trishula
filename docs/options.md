@@ -23,6 +23,12 @@ In game, **L3 + R3** (both sticks pressed) shows a counter in the top-left corne
 `29.8/60 1080P`: frames per second, the frame-rate limit in force (`--` for none) and the
 render height. Green at the limit, yellow below it, red under 25 fps.
 
+## Movies
+
+| Option | Values | What it does |
+|---|---|---|
+| `ASURA_BINK` | (unset: FFmpeg), `0` | The game's Bink movies (title background, episode previews) are decoded by FFmpeg's Bink decoder, as on the PC port: byte-identical frames, about 40% less CPU time than the game's recompiled decoder (the CPU runs slower on the dock). `0` goes back to the game's decoder. |
+
 ## Memory and files
 
 | Option | Values | What it does |

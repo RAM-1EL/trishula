@@ -117,7 +117,13 @@ if(AW360_AUDIO)
   endforeach()
   add_library(aw360_avutil STATIC ${FFMPEG_AVUTIL_SOURCES})
   add_library(aw360_avcodec STATIC ${FFMPEG_AVCODEC_SOURCES})
-  foreach(lib aw360_avutil aw360_avcodec)
+  # FFmpeg's Bink video decoder, for the PC app's native Bink decoding (bink_native.cpp, in
+  # place of the game's recompiled decoder: the title and episode movies are CPU-bound, and
+  # the CPU runs slower on the dock). Plain C, as on PC (bink_ffmpeg_stubs.c).
+  add_library(aw360_bink STATIC "${FFMPEG_DIR}/libavcodec/bink.c"
+      "${FFMPEG_DIR}/libavcodec/binkdsp.c" "${FFMPEG_DIR}/libavcodec/blockdsp.c"
+      "${FFMPEG_DIR}/libavcodec/hpeldsp.c" "${AW}/src/game/bink_ffmpeg_stubs.c")
+  foreach(lib aw360_avutil aw360_avcodec aw360_bink)
     # Not the project-wide options and include paths (the rex shim is C++ and is force-included
     # even into FFmpeg's .S files): FFmpeg gets only the CPU flags and its own headers.
     set_property(TARGET ${lib} PROPERTY COMPILE_OPTIONS -mcpu=cortex-a78c+crypto -O3
@@ -133,6 +139,7 @@ if(AW360_AUDIO)
   target_include_directories(aw360_avcodec BEFORE PRIVATE
       "${CMAKE_CURRENT_BINARY_DIR}/ffmpeg-overlay")
   target_link_libraries(aw360_avcodec PUBLIC aw360_avutil)
+  target_link_libraries(aw360_bink PUBLIC aw360_avcodec)
   target_include_directories(rexglue_switch PRIVATE "${FFMPEG_DIR}")
   target_sources(rexglue_switch PRIVATE "${R}/src/audio/xma_context.cpp")
 else()
@@ -215,6 +222,13 @@ add_executable(aw360 src/main_switch.cpp src/null_graphics.cpp src/switch_pad.cp
     # The PC app's script step scaling for frame rates above 30 (AW360_FPS, switch_frame_rate.cpp).
     "${AW}/src/game/script_frame_scale.cpp")
 target_include_directories(aw360 PRIVATE "${AW}/src/game")
+if(AW360_AUDIO)
+  # The PC app's native Bink decoding (FFmpeg's decoder; ASURA_BINK=0 in env.txt: the game's).
+  target_sources(aw360 PRIVATE "${AW}/src/game/bink_native.cpp")
+  set_source_files_properties("${AW}/src/game/bink_native.cpp" PROPERTIES
+      INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg;${FFMPEG_DIR}")
+  target_link_libraries(aw360 PRIVATE aw360_bink)
+endif()
 set_target_properties(aw360 PROPERTIES OUTPUT_NAME aw360 SUFFIX ".elf")
 # Only the kernel and our own code: the game's objects keep their flags and are not rebuilt.
 if(AW360_DIAG)
