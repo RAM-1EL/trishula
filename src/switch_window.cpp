@@ -123,6 +123,7 @@ std::atomic<bool> g_overlay_on{false};
 std::atomic<int> g_overlay_tenths{0};  // frames per second x 10
 std::atomic<int> g_overlay_limit{30};  // 0 = none
 std::atomic<int> g_overlay_height{720};
+std::atomic<int> g_overlay_cpu{0}, g_overlay_gpu{0};  // MHz, 0 = unknown
 
 // 3x5 glyphs, one row per 3 bits (top row first, high bit left).
 constexpr uint8_t kDigits[10][5] = {
@@ -131,6 +132,8 @@ constexpr uint8_t kDigits[10][5] = {
 constexpr uint8_t kSlash[5] = {1, 1, 2, 4, 4};
 constexpr uint8_t kP[5] = {7, 5, 7, 4, 4};
 constexpr uint8_t kDash[5] = {0, 0, 7, 0, 0};
+constexpr uint8_t kC[5] = {7, 4, 4, 4, 7};
+constexpr uint8_t kG[5] = {7, 4, 5, 5, 7};
 constexpr int kCell = 5, kX = 16, kY = 16, kPad = 6;
 
 const uint8_t* Glyph(char c) {
@@ -138,12 +141,19 @@ const uint8_t* Glyph(char c) {
   if (c == '/') return kSlash;
   if (c == 'P') return kP;
   if (c == '-') return kDash;
+  if (c == 'C') return kC;
+  if (c == 'G') return kG;
   return nullptr;  // '.' and ' ' are drawn apart
 }
 }  // namespace
 
 namespace aw360 {
 void OverlayToggle() { g_overlay_on.store(!g_overlay_on.load()); }
+bool OverlayOn() { return g_overlay_on.load(std::memory_order_relaxed); }
+void OverlaySetClocks(int cpu_mhz, int gpu_mhz) {
+  g_overlay_cpu.store(cpu_mhz);
+  g_overlay_gpu.store(gpu_mhz);
+}
 void OverlaySetFps(double fps) { g_overlay_tenths.store(int(fps * 10.0 + 0.5)); }
 void OverlaySetInfo(int limit, int height) {
   g_overlay_limit.store(limit);
@@ -156,12 +166,17 @@ extern "C" int aw360_overlay_rects(int layer, VkClearRect* rects, int max, float
   const int tenths = std::min(g_overlay_tenths.load(std::memory_order_relaxed), 9999);
   const int limit = g_overlay_limit.load(std::memory_order_relaxed);
   const int height = g_overlay_height.load(std::memory_order_relaxed);
-  char text[32];
+  const int cpu = g_overlay_cpu.load(std::memory_order_relaxed);
+  const int gpu = g_overlay_gpu.load(std::memory_order_relaxed);
+  char text[48];
   char limit_text[8];
   if (limit > 0) snprintf(limit_text, sizeof limit_text, "%d", std::min(limit, 999));
   else snprintf(limit_text, sizeof limit_text, "--");
-  snprintf(text, sizeof text, "%d.%d/%s %dP", tenths / 10, tenths % 10, limit_text,
-           std::min(height, 9999));
+  int len = snprintf(text, sizeof text, "%d.%d/%s %dP", tenths / 10, tenths % 10, limit_text,
+                     std::min(height, 9999));
+  if (cpu > 0 && gpu > 0) {
+    snprintf(text + len, sizeof text - len, " C%d G%d", std::min(cpu, 9999), std::min(gpu, 9999));
+  }
   // Widths: glyphs 3 cells, the dot 1, the space 2, a cell of gap after each.
   auto width_of = [](char c) { return c == '.' ? 1 : c == ' ' ? 2 : 3; };
   int width = 0;
@@ -190,15 +205,31 @@ extern "C" int aw360_overlay_rects(int layer, VkClearRect* rects, int max, float
   for (const char* c = text; *c; ++c) {
     if (*c == '.' && n < max) rects[n++] = rect(x, kY + 4 * kCell, kCell, kCell);
     if (const uint8_t* g = Glyph(*c)) {
-      // One rectangle per run of lit cells in a row.
-      for (int row = 0; row < 5; ++row) {
-        for (int col = 0; col < 3;) {
-          if (!(g[row] >> (2 - col) & 1)) { ++col; continue; }
-          int end = col;
-          while (end < 3 && (g[row] >> (2 - end) & 1)) ++end;
-          if (n < max) rects[n++] = rect(x + col * kCell, kY + row * kCell, (end - col) * kCell, kCell);
-          col = end;
-        }
+      // One rectangle per run of lit cells, by rows or by columns, whichever needs fewer.
+      auto lit = [&](int row, int col) { return (g[row] >> (2 - col) & 1) != 0; };
+      int by_rows = 0, by_cols = 0;
+      for (int row = 0; row < 5; ++row)
+        for (int col = 0; col < 3; ++col) by_rows += lit(row, col) && (col == 0 || !lit(row, col - 1));
+      for (int col = 0; col < 3; ++col)
+        for (int row = 0; row < 5; ++row) by_cols += lit(row, col) && (row == 0 || !lit(row - 1, col));
+      if (by_rows <= by_cols) {
+        for (int row = 0; row < 5; ++row)
+          for (int col = 0; col < 3;) {
+            if (!lit(row, col)) { ++col; continue; }
+            int end = col;
+            while (end < 3 && lit(row, end)) ++end;
+            if (n < max) rects[n++] = rect(x + col * kCell, kY + row * kCell, (end - col) * kCell, kCell);
+            col = end;
+          }
+      } else {
+        for (int col = 0; col < 3; ++col)
+          for (int row = 0; row < 5;) {
+            if (!lit(row, col)) { ++row; continue; }
+            int end = row;
+            while (end < 5 && lit(end, col)) ++end;
+            if (n < max) rects[n++] = rect(x + col * kCell, kY + row * kCell, kCell, (end - row) * kCell);
+            row = end;
+          }
       }
     }
     x += (width_of(*c) + 1) * kCell;

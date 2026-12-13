@@ -62,6 +62,8 @@ void PumpUI();
 void OverlayToggle();
 void OverlaySetFps(double fps);
 void OverlaySetInfo(int limit, int height);
+bool OverlayOn();
+void OverlaySetClocks(int cpu_mhz, int gpu_mhz);
 int FrameRateLimit();
 #endif
 }  // namespace aw360
@@ -405,6 +407,26 @@ int run(int argc, char** argv) {
         const uint64_t sw = swap_count();
         aw360::OverlaySetFps(double(sw - fps_swaps) / fps_dt);
         aw360::OverlaySetInfo(aw360::FrameRateLimit(), g_render_height);
+        // CPU and GPU clocks for the counter: clkrst read only (GetClockRate; nothing is
+        // ever set), opened the first time the counter is shown.
+        static int clk_state = 0;  // 0 not tried, 1 open, -1 unavailable
+        static ClkrstSession clk_cpu, clk_gpu;
+        if (clk_state == 0 && aw360::OverlayOn()) {
+          clk_state = -1;
+          if (R_SUCCEEDED(clkrstInitialize())) {
+            if (R_SUCCEEDED(clkrstOpenSession(&clk_cpu, PcvModuleId_CpuBus, 3))) {
+              if (R_SUCCEEDED(clkrstOpenSession(&clk_gpu, PcvModuleId_GPU, 3))) clk_state = 1;
+              else clkrstCloseSession(&clk_cpu);
+            }
+          }
+          aw360_boot_mark(clk_state == 1 ? "clocks: readable" : "clocks: not readable");
+        }
+        if (clk_state == 1 && aw360::OverlayOn()) {
+          u32 cpu_hz = 0, gpu_hz = 0;
+          clkrstGetClockRate(&clk_cpu, &cpu_hz);
+          clkrstGetClockRate(&clk_gpu, &gpu_hz);
+          aw360::OverlaySetClocks(int(cpu_hz / 1000000), int(gpu_hz / 1000000));
+        }
         fps_swaps = sw;
         fps_last = fps_now;
       }
