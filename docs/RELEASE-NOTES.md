@@ -1,3 +1,27 @@
+# Trishula 1.2.0
+
+Lighter on the CPU: steadier on the dock and in big fights.
+
+## Changes
+
+- **The game's code runs about 10 % lighter on the main thread.** The recompiled code is
+  now generated with the code generator of mgr-nx-deko (the Metal Gear Rising port), which
+  keeps more of the Xbox 360's registers in the Switch 2's own and drops needless
+  floating-point mode switches, locks and address arithmetic; on top of that, calls between
+  the game's functions can be inlined (ThinLTO), and the functions that run most are grouped
+  together in memory. The game does exactly what it did before: only the way its code is
+  compiled changed.
+- Measured over the same stretch of episode 1, main thread: 55 % with 1.1.0 and 49 % with
+  the new code generator alone, in handheld mode; 52 % for 1.2.0 on the dock, whose CPU is
+  slower (998 MHz against 1,100 MHz handheld; 1.1.0 there is estimated at about 60 %). 30 fps held through episode 1 and its
+  boss cutscene on the dock (lowest 5-second average 28.7 in play).
+- What it does not change: the short freezes when the game streams in a new area come from
+  the game's own engine, as before.
+
+## Upgrading from 1.1.0
+
+Replace `sdmc:/switch/Trishula.nro`. Nothing else changes on the SD card.
+
 # Trishula 1.1.0
 
 Faster on the dock, sharper on the TV.

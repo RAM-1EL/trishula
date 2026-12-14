@@ -49,7 +49,7 @@ The *Files folder* defaults to `Documents\asura_wrath_recomp\` on Windows and
 
 ## 2. Set up the SD card
 
-From `Trishula-1.1.0.zip`, copy the `switch/` and `aw360/` folders to the root of the SD
+From `Trishula-1.2.0.zip`, copy the `switch/` and `aw360/` folders to the root of the SD
 card (the other files are documentation). Then add your files:
 
 | Source | Destination |

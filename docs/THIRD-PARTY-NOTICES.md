@@ -34,6 +34,10 @@ SOFTWARE.
 
 The Xbox 360 recompiler and runtime. https://github.com/PauloUbirajara/asura-wrath-rexglue-sdk
 
+Trishula's copy also carries code generator changes from mgr-nx-deko's ReXGlue fork
+(tuancapoo, https://github.com/tuancapoo/mgr-nx-deko, sdk/), under the same license and
+notice as ReXGlue below.
+
 ```
 Copyright (c) 2026, Tom Clay <tomc@tctechstuff.com>
 

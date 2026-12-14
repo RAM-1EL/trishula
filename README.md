@@ -15,11 +15,12 @@ renderer runs on OunceVK, its XMA audio on audren, its files on the SD card.
 > checked to write only to the SD card, never to the console's storage, but it comes with
 > no warranty of any kind (see LICENSE).
 
-## Status (1.1)
+## Status (1.2)
 
 - **30 fps**, at **720p** in handheld mode and **900p** (shown at 1080p) when started on the dock (switched
   at launch), with sound, music and saves. The frame rate is meant to hold steady at 30.
-  L3 + R3 shows a frame counter.
+  L3 + R3 shows a frame counter. Since 1.2 the game's code runs about 10 % lighter on the
+  CPU, which keeps more headroom on the dock and in big fights.
 - Occasional drops and short freezes (60-150 ms) when the game streams in a new area,
   effect or line of text: they come from the game's own engine (Unreal Engine 3) and
   happen the same way on the Xbox 360 and the PS3.
@@ -66,7 +67,7 @@ the release zip as `INSTALL.md`). The short version:
 The launcher keeps its files in its *Files folder* (shown in its settings):
 `Documents\asura_wrath_recomp\` on Windows, `~/.local/share/asura_wrath_recomp/` on Linux.
 
-**2. Copy to the SD card:** the `switch` and `aw360` folders of `Trishula-1.1.0.zip` to the
+**2. Copy to the SD card:** the `switch` and `aw360` folders of `Trishula-1.2.0.zip` to the
 root of the card, then your files:
 
 | Copy this from the PC | To the SD card |
