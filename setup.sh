@@ -5,7 +5,7 @@
 #   2. our patches (patches/): ReXGlue's Switch platform, the mantra renderer's changes;
 #   3. ReXGlue's codegen tool (built for this Linux machine) and the game code generated
 #      from YOUR default.xex (patches/asurawrath_manifest_diet.toml), then direct calls
-#      (tools/direct_calls.py).
+#      (tools/direct_calls.py) and the AArch64 vector and trap rewrites (tools/vmx_post.py).
 #
 #   GAME_DIR=/path/to/extracted/game ./setup.sh
 #
@@ -55,4 +55,6 @@ TOOL=thirdparty/rexglue/out/linux-amd64/Release/rexglue  # the preset is multi-c
 # Calls to functions no hook replaces go straight to __imp__sub_X (inlinable).
 python3 -I "$ROOT/tools/direct_calls.py" generated/diet "$ROOT/src" "$ROOT/include" src \
     thirdparty/rexglue/src thirdparty/rexglue/include --hooked-out generated/diet/hooked.txt
+# Guest vector byte reversals and mask-table shuffles as NEON, ppc_trap cold.
+python3 -I "$ROOT/tools/vmx_post.py" --gen generated/diet
 echo "setup.sh: done. Now ./build.sh"

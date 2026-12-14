@@ -73,3 +73,20 @@ handheld runs measured (same windows): 51.6 % docked, against 55.0 % for 1.1.0 h
 scaled by the clocks that is about 47 % handheld (an estimate, not a measurement). Highest window
 in the whole run 65.6 % (88 % while L01 streams in, as in every build). Hitches in play: zone
 streaming as before (8 between 60 and 180 s; hitch.txt keeps the first 60). Logs in Z:\aw360-logs\final.
+
+## Second round (after 1.2.0): mgr-nx-deko's vector and float steps
+
+- `rex/ppc/intrinsics.h` from mgr-nx-deko's sdk (BSD-3): on AArch64 the VMX helpers are the one
+  NEON instruction (vperm as one TBL over 32 bytes, vctsxs/vctuxs as FCVTZS/FCVTZU, saturating add,
+  signed averages, unsigned compares, per-lane shifts) instead of simde's x86 emulation. Its tests
+  (mgr/sdk/tests, run on the PC against our header) pass: 0 differences over 19 M + 3 M + 4 M cases.
+- `rex/ppc/context.h`: `compare()` with the quiet comparison builtins (one fcmp for the four CR
+  flags); same truth table, checked on every pair of 0, -0, denormals, infinities and NaNs.
+  `-DREX_NO_FAST_FCMP` restores the old form.
+- `tools/vmx_post.py` (ours, run by setup.sh after direct_calls.py): 16,818 aligned vector
+  byte reversals as REV64 + EXT, 1,540 unaligned mask-row shuffles as a bare TBL, the constant
+  word shuffles as permutations, ppc_trap cold and out of line. One file (recomp.159), Clang:
+  -1.0 % instructions, vector loads 740 -> 546 (the mask loads), TBL 366 -> 22. The word shuffles
+  barely change with Clang (it already saw through simde's lane chains).
+- Not taken: guest_cas (our Clang build already emits one `casal` with no trailing `dmb`: LSE on
+  the A78C; GCC on the Switch 1's A57 is what needed it).
