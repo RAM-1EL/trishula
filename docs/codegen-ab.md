@@ -37,3 +37,4 @@ Console measurements: see the table below (frame counter L3+R3, diag.txt / hitch
 
 | Build | Place | Dock / handheld | fps | Main thread % | Notes |
 |---|---|---|---|---|---|
+| diet | boot, title, chapter 1 (S000) to ~3 min | handheld, 720p, diag.txt | 29.2-30.0 in play | 41-57 % (80 % for 10 s while BC-S000_L01 streams in) | 2026-12-14 (console clock 12-17): no crash or hang (the boot hang of 2026-12-11 is gone). Hitches: loads (733 ms chapter load), the diag dumps every 10 s, and 6 in play (61-415 ms). No reference run yet in the same place |
