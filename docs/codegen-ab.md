@@ -65,3 +65,11 @@ No crash in any of them.
   on any). The registry and init tables are left out (-O1, no LTO).
 - Not taken: mgr-nx-deko's PGO uses GCC's gcov; the game code is built by Clang, which has no
   profile runtime for this target.
+
+Final build (diet + direct calls + ThinLTO + hot order), 2026-12-14, docked (900p shown at 1080p,
+CPU 998 MHz), diag.txt, 8.5 min from boot to the end of episode 1 (boss cutscene, EyeCatch): no crash,
+sound clean, 29.1-30.2 fps in play (lowest 5 s window 28.7). Main thread over the chapter-1 stretch the
+handheld runs measured (same windows): 51.6 % docked, against 55.0 % for 1.1.0 handheld (1,100 MHz);
+scaled by the clocks that is about 47 % handheld (an estimate, not a measurement). Highest window
+in the whole run 65.6 % (88 % while L01 streams in, as in every build). Hitches in play: zone
+streaming as before (8 between 60 and 180 s; hitch.txt keeps the first 60). Logs in Z:\aw360-logs\final.
