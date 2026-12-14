@@ -90,3 +90,10 @@ streaming as before (8 between 60 and 180 s; hitch.txt keeps the first 60). Logs
   barely change with Clang (it already saw through simde's lane chains).
 - Not taken: guest_cas (our Clang build already emits one `casal` with no trailing `dmb`: LSE on
   the A78C; GCC on the Switch 1's A57 is what needed it).
+
+Second round on the console, 2026-12-14: docked, diag.txt, the same path as the final 1.2.0 run
+(episode 1 to its boss cutscene and on, 9 min), no crash. Main thread averaged between the same
+zone loads: 34.5 % against 35.1 % (-1.8 %); per segment between -3.2 and +2.2 points, which is
+the noise of a hand-played run. Slow windows and hitches as before; the longest hitch (320 ms at
+266 s) is the L02 zone stream, with the main thread at 30 %. Logs in Z:\aw360-logs\round2.
+Kept in the default build (no regression, smaller vector code), not worth a release on its own.
