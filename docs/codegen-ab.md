@@ -39,3 +39,9 @@ Console measurements: see the table below (frame counter L3+R3, diag.txt / hitch
 |---|---|---|---|---|---|
 | diet | boot, title, chapter 1 (S000) to ~3 min | handheld, 720p, diag.txt | 29.2-30.0 in play | 41-57 % (80 % for 10 s while BC-S000_L01 streams in) | 2026-12-14 (console clock 12-17): no crash or hang (the boot hang of 2026-12-11 is gone). Hitches: loads (733 ms chapter load), the diag dumps every 10 s, and 6 in play (61-415 ms). No reference run yet in the same place |
 | dietb | same path as the diet run (file opens within 1-2 s) | handheld, 720p, diag.txt | 29.4-30.2 in play | play 50.7 % mean (diet 49.3 %), from L01 to the end 54.3 % (diet 52.3 %), L01 streaming peak 84 % | 2026-12-14: no crash. 10 hitches in play (60-258 ms), diet 7 (61-415 ms). Logs in Z:\aw360-logs\dietB |
+| nonvol (1.1.0) | same path (L01 streaming peak in the same 5 s windows as both diets) | handheld, 720p, diag.txt | 29.2-30.2 in play | play 55.0 % mean, from L01 to the end 56.8 %, peak 83 % | 2026-12-14: 12 hitches in play (62-149 ms). Logs in Z:\aw360-logs\ref |
+
+Result (one run each, chapter 1, ~3 min): main thread in play 55.0 % (1.1.0) -> 50.7 %
+(dietb, -8 %) -> 49.3 % (diet, -10 %); over L01 to the end 56.8 -> 54.3 -> 52.3 %. Frame rate
+unchanged (already 30 there); hitches in play of the same kind (zone streaming): 12 / 9 / 7.
+No crash in any of them.
