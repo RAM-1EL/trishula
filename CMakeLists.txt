@@ -31,7 +31,8 @@ set(T "${R}/thirdparty")
 set(GEN "${AW}/generated")
 # The game code: ctr/xer/reserved/cr and r14-r31/f14-f31 kept in C++ locals
 # (asurawrath_manifest_nonvol.toml; without r14-r31 the game hangs at boot).
-set(AW360_GEN "nonvol")
+set(AW360_GEN "nonvol" CACHE STRING
+    "generated/<dir> to build: nonvol (asurawrath_manifest_nonvol.toml), or an A/B variant")
 
 option(AW360_DIAG "Kernel-call breadcrumbs, dumped to sdmc:/aw360/crumbs.txt every 100 ms" OFF)
 

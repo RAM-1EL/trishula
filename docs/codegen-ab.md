@@ -1,0 +1,39 @@
+# Codegen A/B variants
+
+ReXGlue's code generator (`thirdparty/rexglue/src/codegen`) carries the generator of
+mgr-nx-deko's SDK (tuancapoo, a ReXGlue 0.10.0 fork, BSD-3-Clause; options from sa2-nx,
+sasrt-nx and masseffect-nx), merged onto our Switch changes (`patches/rexglue-switch.patch`).
+With every new option off it writes the same functions as before, plus its fixes: locals
+handed over around indirect tail calls (`bctr`), `__save*`/`__rest*` keeping their
+registers in ctx, `stwcx.` as `__sync_bool_compare_and_swap` (1,650 of 51,932 functions).
+
+| Variant | Manifest | Options on top of nonvol |
+|---|---|---|
+| nonvol (1.1.0) | asurawrath_manifest_nonvol.toml | — |
+| dietb | asurawrath_manifest_dietb.toml | skip_msr, dform_disp_split, fctiwz_inline, fcti_inline, div_inline, fp_moves_modeless, fp_compares_modeless, fp_mode_lookahead (past_branch off), fp_copy_pairs |
+| diet | asurawrath_manifest_diet.toml | dietb + non_argument_as_local with its keep list (62 functions) |
+
+Checks made on the generated code (2026-12-14):
+
+- `skip_msr`: all 394 `mtmsrd r13,1` sections of the game wrap a `lwarx`/`stwcx.` pair,
+  which is already a compare-and-swap.
+- `dform_disp_split`: on the Switch the physical-view fold (0xC0000000/0xE0000000 onto the
+  one physical mapping, no mirror views under kaiHEN) is taken from the base register, not
+  from reg + disp (`REX_ADDR_D` in pch_h.inja). They differ only for an access that crosses
+  the end or the start of physical memory. r1-based accesses become `REX_*_STACK_D_*`
+  (plain, as `stack_not_volatile`).
+- `non_argument_as_local`: mgr-nx-deko's `tools/non_argument_audit.py`, run on code
+  generated with `skip_lr = false` (skip_lr drops `mflr r12`, which reads as an r12
+  argument everywhere). Without the option: 278 functions read r0/r2/r11/r12/f0/v32-v63 on
+  entry (the `__save*`/`__rest*` helpers, 52 SEH/`__finally` funclets taking their owner's
+  frame in r12, the stack probe, 7 audio vector functions reading v57-v63 first) and one
+  `__finally` fragment hands r11 back. With the option and the keep list (those functions,
+  the EH continuation jump `mr r12,r5; bctr`, the r11 fragment): the same 278 entry sets,
+  HANDOVER 0, RET 0.
+
+Static effect vs 1.1.0: `.text` 52.3 MB -> 47.3 (dietb) -> 45.3 (diet); `msr fpcr` 52,622 -> 43,034.
+NROs: `Z:\aw360-switch2\ab-codegen\` (Trishula-ref-1.1.0, Trishula-dietB, Trishula-diet).
+Console measurements: see the table below (frame counter L3+R3, diag.txt / hitch.txt).
+
+| Build | Place | Dock / handheld | fps | Main thread % | Notes |
+|---|---|---|---|---|---|

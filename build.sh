@@ -3,12 +3,14 @@
 # cntvct_el0 check run on the ELF before elf2nro. Run ./setup.sh once first.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")" && pwd)
-B=$ROOT/build-nonvol
+# AW360_GEN=<dir> builds generated/<dir> (an A/B codegen variant) in build-<dir>.
+GEN=${AW360_GEN:-nonvol}
+B=$ROOT/build-$GEN
 export DEVKITPRO=${DEVKITPRO:-/opt/devkitpro}
 export PATH=$DEVKITPRO/tools/bin:$DEVKITPRO/devkitA64/bin:$PATH
 
 [ -f "$B/build.ninja" ] || cmake -S "$ROOT" -B "$B" -G Ninja -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/libounce/cmake/Switch2.cmake"
+    -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/libounce/cmake/Switch2.cmake" -DAW360_GEN="$GEN"
 ninja -C "$B" -k 0 -j"${JOBS:-12}" aw360
 
 "$ROOT/tools/nand-guard.sh" "$B/aw360.elf"

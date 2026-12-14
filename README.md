@@ -105,6 +105,10 @@ GAME_DIR=/path/to/your/extracted/game ./setup.sh   # once: sources, patches, cod
 ./build.sh                                          # build-nonvol/aw360.nro
 ```
 
+Codegen variants for A/B tests (docs/codegen-ab.md): generate `generated/<dir>` from
+`patches/asurawrath_manifest_<dir>.toml`, then `AW360_GEN=<dir> ./build.sh` builds
+`build-<dir>/aw360.nro`.
+
 `setup.sh` fetches asuras-wrath-recomp at the commit the patches are made for (with ReXGlue
 and its third-party code), applies `patches/`, builds ReXGlue's codegen tool and generates
 the game code from **your** `default.xex`. `build.sh` builds the NRO and, before packing it,
@@ -130,6 +134,8 @@ docs/                options and diagnostics
   the game fixes Trishula builds on.
 - **ReXGlue** by Tom Clay (BSD-style, derived from **Xenia**): the Xbox 360 recompiler and
   runtime.
+- **mgr-nx-deko** by tuancapoo (ReXGlue fork, BSD-3-Clause, same license and notice as
+  ReXGlue): the codegen options of the A/B variants (`patches/rexglue-switch.patch`).
 - **FFmpeg** (LGPL 2.1+): the XMA decoder. Its sources come from ReXGlue's copy, built as in
   `ffmpeg/`; this repository is what you need to rebuild and relink it.
 - **kaiHEN** and **ounce-devkit** (libounce, OunceVK) by ouncebrew.
