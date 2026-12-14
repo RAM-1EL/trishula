@@ -11,6 +11,12 @@ Lighter on the CPU: steadier on the dock and in big fights.
   the game's functions can be inlined (ThinLTO), and the functions that run most are grouped
   together in memory. The game does exactly what it did before: only the way its code is
   compiled changed.
+- **The game's vector code is lighter too.** The Xbox 360's vector instructions (VMX) now map
+  to the Switch 2's own (NEON) where they used to go through an emulation of the PC's (byte
+  reversals of every vector load and store, permutes, conversions, saturating and averaging
+  arithmetic, per-lane shifts), and the divide-by-zero checks are kept out of the way of the
+  code around them. Helpers from mgr-nx-deko, each checked against the previous form on
+  millions of inputs. A small step on top of the rest (about 2 % on the dock).
 - Measured over the same stretch of episode 1, main thread: 55 % with 1.1.0 and 49 % with
   the new code generator alone, in handheld mode; 52 % for 1.2.0 on the dock, whose CPU is
   slower (998 MHz against 1,100 MHz handheld; 1.1.0 there is estimated at about 60 %). 30 fps held through episode 1 and its
