@@ -102,9 +102,12 @@ On Linux (or WSL) with devkitPro's devkitA64, [ounce-devkit](https://github.com/
 
 ```bash
 GAME_DIR=/path/to/your/extracted/game ./setup.sh   # once: sources, patches, codegen
-./build.sh                                          # build-nonvol/aw360.nro
+./build.sh                                          # build-diet/aw360.nro
 ```
 
+The game code is generated from `asurawrath_manifest_diet.toml`, its calls made direct
+(`tools/direct_calls.py`), built with ThinLTO (`-DAW360_LTO=OFF` to leave it out; needs the
+LLVMgold.so of the clang in use) and linked with the hot functions first (`hot_functions.ld`).
 Codegen variants for A/B tests (docs/codegen-ab.md): generate `generated/<dir>` from
 `patches/asurawrath_manifest_<dir>.toml`, then `AW360_GEN=<dir> ./build.sh` builds
 `build-<dir>/aw360.nro`.
@@ -120,7 +123,7 @@ Layout:
 ```
 src/                 the Switch side: window, audio (audren), pads, files, frame rate
 patches/             changes to ReXGlue (Switch platform) and to the recomp (mantra renderer)
-                     plus the codegen manifest (asurawrath_manifest_nonvol.toml)
+                     plus the codegen manifests (asurawrath_manifest_diet.toml and variants)
 include/, ffmpeg/    shims for the Switch toolchain, FFmpeg's config for its XMA decoder
 third_party/         mini-SDL3 headers (the SDL3 API subset the recomp's code calls)
 tools/               nand-guard, patch export, the icon's script

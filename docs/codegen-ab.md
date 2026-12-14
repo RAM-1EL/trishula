@@ -45,3 +45,23 @@ Result (one run each, chapter 1, ~3 min): main thread in play 55.0 % (1.1.0) -> 
 (dietb, -8 %) -> 49.3 % (diet, -10 %); over L01 to the end 56.8 -> 54.3 -> 52.3 %. Frame rate
 unchanged (already 30 there); hitches in play of the same kind (zone streaming): 12 / 9 / 7.
 No crash in any of them.
+
+## On top of diet (default build since 2026-12-14)
+
+- **Direct calls** (`tools/direct_calls.py`, run by setup.sh after codegen): `sub_X(ctx, base)`
+  becomes `__imp__sub_X(ctx, base)` when no source outside the generated code names sub_X (8
+  names; the 3 real hooks are spin_wait.cpp's). sub_X is a weak alias, which no compiler inlines;
+  `__imp__sub_X` is the same function and can be inlined. 154,063 calls. build.sh stops if the ELF
+  has a strong sub_X (a hook) the tool did not know.
+- **Hot function order** (`tools/hot_order.py` -> `hot_functions.ld`, linked with
+  `--section-ordering-file`): the 1,498 functions sampled on the console (the 1.1.0 and dietb runs
+  of chapter 1, main thread, core 1 worker, GPU thread) first in `.text`, hottest first, after
+  `.crt0`. build.sh checks `_start` is still at 0. Remake it from a new `prof.txt` (diag.txt on)
+  and the ELF of the build that wrote it.
+- **ThinLTO** on the game code (`AW360_LTO`, on): Clang bitcode, linked through LLVM's gold plugin
+  (LLVMgold.so of the same clang) in devkitA64's GNU ld. The back end does not see the compile
+  line's code generation flags, so CMakeLists.txt passes them: mcpu, function/data sections and
+  `-emulated-tls` (without it thread_local turns into native TLS, `mrs tpidr_el0`; build.sh stops
+  on any). The registry and init tables are left out (-O1, no LTO).
+- Not taken: mgr-nx-deko's PGO uses GCC's gcov; the game code is built by Clang, which has no
+  profile runtime for this target.

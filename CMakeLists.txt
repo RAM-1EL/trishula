@@ -29,10 +29,10 @@ set(AW "${AW360_UPSTREAM}")
 set(R "${AW}/thirdparty/rexglue")
 set(T "${R}/thirdparty")
 set(GEN "${AW}/generated")
-# The game code: ctr/xer/reserved/cr and r14-r31/f14-f31 kept in C++ locals
-# (asurawrath_manifest_nonvol.toml; without r14-r31 the game hangs at boot).
-set(AW360_GEN "nonvol" CACHE STRING
-    "generated/<dir> to build: nonvol (asurawrath_manifest_nonvol.toml), or an A/B variant")
+# The game code: asurawrath_manifest_diet.toml (registers as C++ locals, mgr-nx-deko's generator
+# options; docs/codegen-ab.md), direct calls made by tools/direct_calls.py.
+set(AW360_GEN "diet" CACHE STRING
+    "generated/<dir> to build: diet (asurawrath_manifest_diet.toml), dietb, nonvol (1.1.0)")
 
 option(AW360_DIAG "Kernel-call breadcrumbs, dumped to sdmc:/aw360/crumbs.txt every 100 ms" OFF)
 
@@ -155,7 +155,22 @@ file(GLOB GAME_SOURCES "${GEN}/${AW360_GEN}/*.cpp")
 # registry alone (2.7 MB of one function), the build's longest step by far.
 set_source_files_properties("${GEN}/${AW360_GEN}/asurawrath_register.cpp"
     "${GEN}/${AW360_GEN}/asurawrath_init.cpp" PROPERTIES COMPILE_OPTIONS "-O1")
-add_library(asura_recomp STATIC ${GAME_SOURCES})
+# AW360_LTO: ThinLTO on the game code (Clang bitcode, LLVM's gold plugin in GNU ld), so that the
+# direct calls tools/direct_calls.py writes are inlined across files too. An object library: no
+# bitcode archive to index. The registry and init tables stay out of it (huge, run once).
+option(AW360_LTO "ThinLTO on the generated game code" ON)
+if(AW360_LTO)
+  add_library(asura_recomp OBJECT ${GAME_SOURCES})
+  # SPDLOG_NO_TLS: spdlog's thread_id() cache is a thread_local, emulated in this Clang code and
+  # native in the GCC code; under LTO the linker keeps the bitcode one, which then turns into
+  # __emutls_v.*, and the GCC objects lose theirs (undefined spdlog::details::os::thread_id()::tid).
+  # It is the only thread_local the game code pulls in.
+  target_compile_options(asura_recomp PRIVATE -flto=thin -DSPDLOG_NO_TLS)
+  set_source_files_properties("${GEN}/${AW360_GEN}/asurawrath_register.cpp"
+      "${GEN}/${AW360_GEN}/asurawrath_init.cpp" PROPERTIES COMPILE_OPTIONS "-O1;-fno-lto")
+else()
+  add_library(asura_recomp STATIC ${GAME_SOURCES})
+endif()
 # The game's code through Clang (tools/clang-launch.sh): the generated C++ is written for it,
 # and it comes out ~40 % smaller than GCC's and builds 4x faster.
 set_target_properties(asura_recomp PROPERTIES
@@ -240,8 +255,32 @@ if(AW360_RENDER)
     target_compile_definitions(aw360 PRIVATE AW360_RENDER)
     target_link_libraries(aw360 PRIVATE mantra_switch)
 endif()
-target_link_libraries(aw360 PRIVATE -Wl,--whole-archive asura_recomp -Wl,--no-whole-archive
-    rexglue_switch)
+if(AW360_LTO)
+  target_link_libraries(aw360 PRIVATE asura_recomp rexglue_switch)
+  execute_process(COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/tools/clang-launch.sh" --gold-plugin
+      OUTPUT_VARIABLE AW360_LLVMGOLD OUTPUT_STRIP_TRAILING_WHITESPACE)
+  if(NOT EXISTS "${AW360_LLVMGOLD}")
+    message(FATAL_ERROR "AW360_LTO: no LLVMgold.so next to clang (${AW360_LLVMGOLD}); -DAW360_LTO=OFF")
+  endif()
+  cmake_host_system_information(RESULT _ncpu QUERY NUMBER_OF_LOGICAL_CORES)
+  # The code generation flags of the compile line do not reach the LTO back end: pass them.
+  # -emulated-tls above all: without it thread_local becomes native TLS (mrs tpidr_el0), but
+  # libounce keeps the thread pointer elsewhere (-mtp=soft); build.sh checks the ELF for it.
+  target_link_options(aw360 PRIVATE "-Wl,-plugin,${AW360_LLVMGOLD}" -Wl,-plugin-opt=mcpu=cortex-a78c
+      -Wl,-plugin-opt=O3 -Wl,-plugin-opt=jobs=${_ncpu} -Wl,-plugin-opt=-emulated-tls
+      -Wl,-plugin-opt=-function-sections -Wl,-plugin-opt=-data-sections
+      "-Wl,-plugin-opt=cache-dir=${CMAKE_CURRENT_BINARY_DIR}/thinlto-cache")
+else()
+  target_link_libraries(aw360 PRIVATE -Wl,--whole-archive asura_recomp -Wl,--no-whole-archive
+      rexglue_switch)
+endif()
+# Hot functions first in .text (tools/hot_order.py, from console profiles).
+option(AW360_HOT_ORDER "Group the hot functions (hot_functions.ld)" ON)
+if(AW360_HOT_ORDER AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/hot_functions.ld")
+  target_link_options(aw360 PRIVATE
+      "-Wl,--section-ordering-file=${CMAKE_CURRENT_SOURCE_DIR}/hot_functions.ld")
+  set_property(TARGET aw360 APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/hot_functions.ld")
+endif()
 if(AW360_AUDIO)
   target_compile_definitions(aw360 PRIVATE AW360_AUDIO)
   target_link_libraries(aw360 PRIVATE aw360_avcodec aw360_avutil)

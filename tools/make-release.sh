@@ -9,7 +9,7 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 VERSION=$(grep -oP 'nacptool --create "[^"]*" "[^"]*" "\K[^"]+' "$ROOT/build.sh")
-NRO=$ROOT/build-nonvol/aw360.nro
+NRO=$ROOT/build-${AW360_GEN:-diet}/aw360.nro
 [ -f "$NRO" ] || { echo "make-release.sh: build first (./build.sh)" >&2; exit 1; }
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT

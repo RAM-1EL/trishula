@@ -15,6 +15,11 @@ if [ -z "${AW360_CLANG:-}" ]; then
   fi
 fi
 CLANG=$AW360_CLANG
+# --gold-plugin: the LLVMgold.so of that clang (ThinLTO through GNU ld, CMakeLists.txt).
+if [ "${1:-}" = "--gold-plugin" ]; then
+  echo "$(dirname "$(readlink -f "$(command -v "$CLANG")")")/../lib/LLVMgold.so"
+  exit 0
+fi
 shift  # the GCC compiler path
 args=()
 for a in "$@"; do

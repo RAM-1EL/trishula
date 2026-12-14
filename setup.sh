@@ -4,7 +4,8 @@
 #      its submodules (ReXGlue and its third-party code);
 #   2. our patches (patches/): ReXGlue's Switch platform, the mantra renderer's changes;
 #   3. ReXGlue's codegen tool (built for this Linux machine) and the game code generated
-#      from YOUR default.xex (patches/asurawrath_manifest_nonvol.toml).
+#      from YOUR default.xex (patches/asurawrath_manifest_diet.toml), then direct calls
+#      (tools/direct_calls.py).
 #
 #   GAME_DIR=/path/to/extracted/game ./setup.sh
 #
@@ -31,10 +32,10 @@ git -C "$UP/thirdparty/rexglue" clean -qfd
 git -C "$UP" checkout -q -- src
 git -C "$UP/thirdparty/rexglue" apply --index "$ROOT/patches/rexglue-switch.patch"
 git -C "$UP" apply "$ROOT/patches/aw360-app.patch"
-cp "$ROOT/patches/asurawrath_manifest_nonvol.toml" "$UP/"
+cp "$ROOT"/patches/asurawrath_manifest_*.toml "$UP/"
 ln -sfn "$(cd "$GAME_DIR" && pwd)" "$UP/extracted"
 
-# The codegen tool (host build of ReXGlue), then the game code (generated/nonvol). Its preset
+# The codegen tool (host build of ReXGlue), then the game code (generated/diet). Its preset
 # asks for clang/clang++ by those names: CC/CXX if set, else them, else the newest clang-N.
 find_clang() {  # find_clang clang|clang++
   if command -v "$1" > /dev/null; then echo "$1"; return; fi
@@ -50,5 +51,8 @@ cmake --build --preset linux-amd64-release --target rexglue
 cd "$UP"
 TOOL=thirdparty/rexglue/out/linux-amd64/Release/rexglue  # the preset is multi-config
 [ -x "$TOOL" ] || TOOL=thirdparty/rexglue/out/linux-amd64/rexglue
-"$TOOL" codegen asurawrath_manifest_nonvol.toml
+"$TOOL" codegen asurawrath_manifest_diet.toml
+# Calls to functions no hook replaces go straight to __imp__sub_X (inlinable).
+python3 -I "$ROOT/tools/direct_calls.py" generated/diet "$ROOT/src" "$ROOT/include" src \
+    thirdparty/rexglue/src thirdparty/rexglue/include --hooked-out generated/diet/hooked.txt
 echo "setup.sh: done. Now ./build.sh"
